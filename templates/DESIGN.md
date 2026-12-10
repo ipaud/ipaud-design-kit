@@ -1,0 +1,12 @@
+# Project design system
+- Product / audience / core tasks: TBD
+- Approved profile and rationale: TBD
+- Reference products and specific lessons: TBD
+- Brand boundaries and anti-patterns: TBD
+- Semantic tokens (light/dark): TBD
+- Typography / spacing / density / motion: TBD
+- Navigation / responsive rules: TBD
+- Components and all interaction states: TBD
+- Accessibility requirements: TBD
+- Acceptance criteria and validation evidence: TBD
+- Decisions / exceptions / owner / date: TBD
