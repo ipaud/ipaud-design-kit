@@ -264,6 +264,6 @@ def last_render(project: Path) -> dict | None:
     f = visual.lab_dir(project) / "motion.json"
     try:
         data = json.loads(f.read_text()) if f.is_file() and not f.is_symlink() else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) and isinstance(data.get("routes"), list) else None

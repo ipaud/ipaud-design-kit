@@ -51,7 +51,7 @@ for f in profiles:
     assert set(p["axes"]) == set(AXES) and all(p["axes"][k] in AXES[k] for k in AXES), f.name
     assert set(p["intended_signals"]) <= rule_ids - FLOOR_RULES, f"{f.name}: intended_signals may not list floor rules"
 
-for name in ["server.py", "tokens.py", "visual.py", "motion.py", "compare.py", "capture.mjs", "web/index.html", "web/app.js", "web/app.css"]:
+for name in ["server.py", "tokens.py", "visual.py", "motion.py", "compare.py", "evidence.py", "capture.mjs", "web/index.html", "web/app.js", "web/app.css"]:
     assert (root / "lab" / name).is_file(), f"lab/{name} missing"
 for name in ["DESIGN.md", "CLAUDE.md", "AUDIT.md"]:
     assert (root / "templates" / name).is_file()

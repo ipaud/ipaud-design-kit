@@ -18,6 +18,7 @@
 | Screenshots of private screens on disk | sensitive data in `.ipaud/lab/` | inside the project, gitignored by its own `.gitignore`, newest 10 runs and 3 comparisons kept | a clear-all button if asked |
 | Style Comparator injects CSS into the user's page | a token value escaping its declaration | values pass the same validation as exports (no `;` or braces outside quotes and parentheses, no comment, backslash, `<>` or line break); the CSS lives only in that browser context, as a constructed stylesheet, so the page keeps its own CSP; the context has the same network locks | none |
 | Lab exports overwrite project files | lost edits | diff preview, explicit confirm, SHA-256 of the previewed file required, atomic replace; DESIGN.md keeps everything outside the Lab's markers | none |
+| Rendered evidence overclaims | a reviewer reads `matched` as proof, or `not_reproduced` as a dismissal | `matched` names the id or class that tied the element to the finding (heuristic, generic and scale-utility names ignored); `not_reproduced` lists the routes tested; severities and scores never change; files changed after the capture are marked stale. A project can plant its own `.ipaud/lab/` files, so the evidence is as trustworthy as the project folder | none |
 | AKOS 1.20.0 lacks rule roots | akos mode unavailable until the AKOS branch is released | standalone mode is complete for all 12 rules | release AKOS with ADR 0001 after review |
 
 ## Guarantees kept

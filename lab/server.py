@@ -7,7 +7,8 @@
 Audit Viewer (scan.py JSON, AKOS review history), Tokens Studio (CSS custom
 properties, tokens.css and DESIGN.md exports, Style Comparator), Visual
 (screenshots of the user's local dev server, render checks, diffs against an
-approved baseline) and Motion (motion inventory, reduced-motion comparison).
+approved baseline) and Motion (motion inventory, reduced-motion comparison);
+the Audit view ties those rendered checks to static findings (evidence.json).
 Browser work uses the user's own Playwright; it is never installed. Binds
 127.0.0.1 only, makes no network calls, reads the project, writes working files
 under .ipaud/lab/ and project files only as an export the user previewed and
@@ -33,6 +34,7 @@ KIT = LAB.parent
 sys.path.insert(0, str(LAB))
 sys.path.insert(0, str(KIT / "scripts"))
 import compare  # noqa: E402
+import evidence  # noqa: E402
 import motion  # noqa: E402
 import tokens as tk  # noqa: E402
 import visual  # noqa: E402
@@ -157,6 +159,12 @@ class Lab:
     def compare(self, body: dict) -> dict:
         return self._exclusive(compare.run, self.project, body, self.playwright_dir, self.node)
 
+    def evidence(self, body: dict) -> dict:
+        run_id = body.get("run_id")
+        if run_id is not None and not isinstance(run_id, str):
+            raise evidence.EvidenceError("run_id must be a string")
+        return self._exclusive(evidence.attach, self.project, body.get("scan"), run_id)
+
     def scan(self) -> dict:
         cmd = [sys.executable, str(KIT / "scripts" / "scan.py"), str(self.project),
                "--mode", self.scan_mode, "--format", "json"]
@@ -276,7 +284,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._png(compare.image_path(self.lab.project, *m.groups()))
         except visual.CaptureError as exc:
             return self._json(404, {"error": str(exc)})
-        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as exc:
             return self._json(500, {"error": str(exc)})
         return self._json(404, {"error": "not found"})
 
@@ -319,7 +327,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, self.lab.motion_render(body))
             if self.path == "/api/compare":
                 return self._json(200, self.lab.compare(body))
+            if self.path == "/api/evidence":
+                return self._json(200, self.lab.evidence(body))
         except visual.CaptureError as exc:
+            return self._json(400, {"error": str(exc)})
+        except evidence.EvidenceError as exc:
             return self._json(400, {"error": str(exc)})
         except tk.StaleExport as exc:
             return self._json(409, {"error": str(exc)})
@@ -327,7 +339,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": str(exc)})
         except subprocess.TimeoutExpired:
             return self._json(504, {"error": f"scan took longer than {SCAN_TIMEOUT}s"})
-        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as exc:
             return self._json(500, {"error": str(exc)})
         return self._json(404, {"error": "not found"})
 

@@ -70,7 +70,7 @@ def latest(project: Path) -> dict | None:
     for d in visual.run_dirs(visual.lab_dir(project) / "compare"):
         try:
             data = json.loads((d / "compare.json").read_text())
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             continue
         if isinstance(data, dict) and isinstance(data.get("pages"), list):
             return {**data, "id": d.name}

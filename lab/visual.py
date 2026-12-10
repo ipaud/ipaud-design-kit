@@ -114,7 +114,7 @@ def saved_job(project: Path) -> dict | None:
     f = lab_dir(project) / "capture.json"
     try:
         return validate_job(json.loads(f.read_text())) if f.is_file() and not f.is_symlink() else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
 
 
@@ -208,7 +208,7 @@ def _load_run(d: Path) -> dict:
     Lab was stopped mid-capture)."""
     try:
         run = json.loads((d / "run.json").read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         raise CaptureError(f"run {d.name} has no readable run.json") from None
     if not isinstance(run, dict) or not all(isinstance(run.get(k, []), list) for k in ("shots", "checks", "diffs")):
         raise CaptureError(f"run {d.name} has a malformed run.json")
@@ -220,14 +220,14 @@ def read_run(project: Path, run_id: str) -> dict | None:
     d = next((d for d in _run_dirs(project) if d.name == run_id), None)
     if d is None:
         return None
-    return {"id": run_id, **_load_run(d)}
+    return {**_load_run(d), "id": run_id}
 
 
 def baseline(project: Path) -> dict | None:
     f = lab_dir(project) / "baseline" / "baseline.json"
     try:
         return json.loads(f.read_text()) if f.is_file() and not f.is_symlink() else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
 
 

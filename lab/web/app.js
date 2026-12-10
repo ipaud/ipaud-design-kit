@@ -85,6 +85,9 @@ function setScan(result, source) {
   result = { ...result, findings, errors: Array.isArray(result.errors) ? result.errors : [] };
   if (dropped) result.errors = [...result.errors, { phase: "viewer", message: `${dropped} malformed findings skipped` }];
   state.scan = result;
+  state.evidence = null;
+  $("evidence-counts").replaceChildren();
+  $("attach-evidence").disabled = false;
   const rules = [...new Set(result.findings.map((f) => f.rule_id))].sort();
   const sel = $("f-rule");
   sel.replaceChildren(el("option", { value: "", text: "Any" }), ...rules.map((r) => el("option", { text: r })));
@@ -113,11 +116,12 @@ function renderFindings() {
   const list = $("findings");
   const empty = $("findings-empty");
   if (!state.scan) return;
-  const sev = $("f-severity").value, rule = $("f-rule").value, conf = $("f-confidence").value;
+  const sev = $("f-severity").value, rule = $("f-rule").value, conf = $("f-confidence").value, rendered = $("f-rendered").value;
   const path = $("f-path").value.trim().toLowerCase();
   const shown = state.scan.findings
     .filter((f) => (!sev || f.severity === sev) && (!rule || f.rule_id === rule) && (!conf || f.confidence === conf))
     .filter((f) => !path || (f.evidence || []).some((e) => e.path.toLowerCase().includes(path)))
+    .filter((f) => !rendered || (rendered === "untested" ? !rendering(f) || rendering(f).status === "untested" : (rendering(f) || {}).status === rendered))
     .sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.rule_id.localeCompare(b.rule_id));
   list.replaceChildren(...shown.map(findingItem));
   empty.hidden = shown.length > 0;
@@ -125,6 +129,26 @@ function renderFindings() {
   empty.querySelector("p").textContent = state.scan.findings.length
     ? "Clear a filter to see the rest."
     : state.scan.status === "ok" ? "The scan completed and no rule fired. Static rules only: still check the rendered page." : "See the errors above.";
+}
+
+const RENDERED = { matched: "matched in render (by name)", reproduced: "reproduced in render", not_reproduced: "not reproduced in render", untested: "not render-tested" };
+
+function evidenceKey(rule, path, line) {
+  return `${rule}|${path}|${line}`;
+}
+
+function rendering(f) {
+  if (!state.evidence) return null;
+  const ev = (f.evidence || [])[0] || {};
+  return state.evidence.byKey.get(evidenceKey(f.rule_id, relPath(ev.path || ""), ev.line_start)) || null;
+}
+
+function renderedNote(r) {
+  if (!r) return null;
+  const matched = r.matched_by.map((m) => `${m.token} (${m.check} on ${m.route} at ${m.viewport}px)`).join(", ");
+  return el("p", { class: `rendered-note rendered-${r.status}` },
+    el("strong", { text: RENDERED[r.status] || r.status }),
+    el("span", { text: ` · ${matched ? `matched by ${matched}` : r.reason || ""}${r.stale ? " · file changed after the capture" : ""}` }));
 }
 
 function findingItem(f) {
@@ -139,10 +163,35 @@ function findingItem(f) {
     el("a", { class: "loc", href: `vscode://file/${encodeURI(absPath(ev.path || ""))}:${ev.line_start || 1}`, text: loc }),
     ev.snippet ? el("pre", { class: "snippet", text: ev.snippet }) : null,
     f.detail ? el("p", { class: "detail", text: f.detail }) : null,
+    renderedNote(rendering(f)),
     el("p", { class: "advice", text: f.recommendation || "" }));
 }
 
 $("filters").addEventListener("input", renderFindings);
+
+$("attach-evidence").addEventListener("click", async () => {
+  if (!state.scan) return;
+  const btn = $("attach-evidence");
+  btn.disabled = true;
+  try {
+    const ev = await api("/api/evidence", { scan: { mode: state.scan.mode, status: state.scan.status, findings: state.scan.findings } });
+    state.evidence = { ...ev, byKey: new Map(ev.findings.map((x) => [evidenceKey(x.rule_id, x.path, x.line), x])) };
+    const src = ev.sources;
+    $("evidence-meta").textContent = src.visual_run || src.motion_at
+      ? `Visual run ${src.visual_run || "none"} (${src.visual_status || "–"}) of ${src.base_url || "?"} · motion comparison ${src.motion_at || "none"}. ` +
+        "Matched means a failing element shares an id or class with the finding's code: a lead, not proof. " +
+        "Run files are local and unsigned, as trustworthy as the project folder. Saved to .ipaud/lab/evidence.json."
+      : "No Visual run or Motion comparison yet: capture in the Visual tab first. Saved to .ipaud/lab/evidence.json.";
+    $("evidence-counts").replaceChildren(...Object.entries(ev.counts).map(([k, n]) =>
+      el("div", { class: `rendered-${k}` }, el("dt", { text: RENDERED[k] }), el("dd", n ? { text: String(n) } : { text: "0", "data-zero": "" }))));
+    renderFindings();
+    say(`Rendered evidence attached: ${ev.counts.matched} matched, ${ev.counts.reproduced} reproduced.`, "ok");
+  } catch (err) {
+    say(`Evidence refused: ${err.message}`, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
 $("filters").addEventListener("submit", (e) => e.preventDefault());
 
 $("run-scan").addEventListener("click", async () => {

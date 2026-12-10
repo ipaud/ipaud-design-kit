@@ -248,6 +248,19 @@ figure a:hover img { box-shadow: var(--shadow-sheet); }
 figcaption { font-size: var(--text-sm); color: var(--ink-soft); padding-top: var(--space-1); }
 .shot-error { color: var(--sev-critical); margin: 0; }
 
+/* rendered evidence: a second line under each finding, never a new severity */
+.evidence-box { display: grid; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--rule); }
+.evidence-box h2 { margin: 0; }
+.evidence-box button { justify-self: start; }
+.evidence-counts { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-sm); }
+.evidence-counts div { display: contents; }
+.evidence-counts dd { margin: 0; text-align: right; font-weight: 700; }
+.rendered-note { margin: 0; font-size: var(--text-sm); color: var(--ink-soft); }
+/* evidence is not a severity: ink for what rendered, accent for what did not show */
+.rendered-matched strong, .rendered-matched dd, .rendered-reproduced strong, .rendered-reproduced dd { color: var(--ink); }
+.rendered-not_reproduced strong, .rendered-not_reproduced dd { color: var(--accent); }
+.evidence-counts dd[data-zero] { color: var(--ink-soft); font-weight: 400; }
+
 /* comparator: below the export sheet, same contact-sheet frames as Visual */
 .comparator { margin-top: var(--space-8); padding-top: var(--space-4); border-top: 1px solid var(--ink); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .compare-controls { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }

@@ -25,7 +25,8 @@ const SETTLE_MS = 400;
 const MAX_TABS = 25;
 const TINY_PX = 12;
 const CHANNEL_TOLERANCE = 24; // antialiasing noise per channel, 0-255
-const SAMPLE = 5;
+const SAMPLE = 5; // elements listed per check for people
+const MAX_TARGETS = 50; // elements recorded per check for matching with static findings
 const MAX_PAGE_HEIGHT = 8000; // full-page shots taller than this are clipped (and marked)
 const DEAD_PROXY = "http://127.0.0.1:1";
 
@@ -55,7 +56,9 @@ const target = (route) => {
 // --- in-page checks (run inside the browser) --------------------------------
 
 // Functions passed to page.evaluate are serialized: each carries its own helpers.
-function pageChecks({ tinyPx, sample }) {
+function pageChecks({ tinyPx, sample, maxTargets }) {
+  const tgt = (el) => ({ tag: el.tagName.toLowerCase(), id: el.id.slice(0, 100),
+    classes: [...el.classList].slice(0, 12).map((c) => c.slice(0, 100)) });
   const sel = (el) => {
     const id = el.id ? `#${el.id}` : "";
     const cls = [...el.classList].slice(0, 2).map((c) => `.${c}`).join("");
@@ -71,24 +74,34 @@ function pageChecks({ tinyPx, sample }) {
   };
   const wide = [];
   const tiny = [];
+  const wideT = [];
+  const tinyT = [];
   for (const el of document.body.querySelectorAll("*")) {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) continue;
-    if (r.right > width + 1 && !scrolls(el)) wide.push(`${sel(el)} (right edge ${Math.round(r.right)}px)`);
+    if (r.right > width + 1 && !scrolls(el)) {
+      wide.push(`${sel(el)} (right edge ${Math.round(r.right)}px)`);
+      wideT.push(tgt(el));
+    }
     const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
     if (hasText) {
       const size = parseFloat(getComputedStyle(el).fontSize);
-      if (size < tinyPx) tiny.push(`${sel(el)} (${size}px)`);
+      if (size < tinyPx) {
+        tiny.push(`${sel(el)} (${size}px)`);
+        tinyT.push(tgt(el));
+      }
     }
   }
   return {
-    overflow: { scrollWidth: document.documentElement.scrollWidth, width, items: wide.slice(0, sample), count: wide.length },
-    tiny: { items: tiny.slice(0, sample), count: tiny.length },
+    overflow: { scrollWidth: document.documentElement.scrollWidth, width, items: wide.slice(0, sample), count: wide.length,
+      targets: wideT.slice(0, maxTargets) },
+    tiny: { items: tiny.slice(0, sample), count: tiny.length, targets: tinyT.slice(0, maxTargets) },
   };
 }
 
 async function focusCheck(page) {
   const missing = [];
+  const targets = [];
   let visited = 0;
   for (let i = 0; i < MAX_TABS; i++) {
     await page.keyboard.press("Tab");
@@ -106,13 +119,17 @@ async function focusCheck(page) {
       el.focus({ preventScroll: true });
       const id = el.id ? `#${el.id}` : "";
       const cls = [...el.classList].slice(0, 2).map((c) => `.${c}`).join("");
-      return { selector: `${el.tagName.toLowerCase()}${id}${cls}`, visible: focused !== blurred };
+      return { selector: `${el.tagName.toLowerCase()}${id}${cls}`, visible: focused !== blurred,
+        target: { tag: el.tagName.toLowerCase(), id: el.id.slice(0, 100), classes: [...el.classList].slice(0, 12).map((c) => c.slice(0, 100)) } };
     });
     if (!r) break;
     visited++;
-    if (!r.visible) missing.push(r.selector);
+    if (!r.visible) {
+      missing.push(r.selector);
+      targets.push(r.target);
+    }
   }
-  return { visited, items: [...new Set(missing)].slice(0, SAMPLE), count: missing.length };
+  return { visited, items: [...new Set(missing)].slice(0, SAMPLE), count: missing.length, targets: targets.slice(0, MAX_TARGETS) };
 }
 
 // Every element that animates or transitions, with its computed timing.
@@ -135,6 +152,7 @@ function motionInventory({ limit }) {
     out.push({
       key: `${i}:${el.tagName}`,
       selector: `${el.tagName.toLowerCase()}${id}${cls}`.slice(0, 120),
+      target: { tag: el.tagName.toLowerCase(), id: el.id.slice(0, 100), classes: [...el.classList].slice(0, 12).map((c) => c.slice(0, 100)) },
       animation: animated ? { name: s.animationName.slice(0, 80), duration_ms: ms(s.animationDuration),
         iterations: s.animationIterationCount.slice(0, 40), easing: s.animationTimingFunction.slice(0, 120) } : null,
       transition: transMs ? { property: s.transitionProperty.slice(0, 120), duration_ms: transMs,
@@ -151,7 +169,9 @@ async function motionCheck(page) {
     .filter((a) => a.playState === "running" && a.effect && a.effect.getTiming().iterations === Infinity)
     .map((a) => {
       const t = a.effect.target;
-      return t ? `${t.tagName.toLowerCase()}${t.id ? "#" + t.id : ""}${[...t.classList].slice(0, 2).map((c) => "." + c).join("")}` : "?";
+      if (!t) return { label: "?", target: null };
+      return { label: `${t.tagName.toLowerCase()}${t.id ? "#" + t.id : ""}${[...t.classList].slice(0, 2).map((c) => "." + c).join("")}`,
+        target: { tag: t.tagName.toLowerCase(), id: t.id.slice(0, 100), classes: [...t.classList].slice(0, 12).map((c) => c.slice(0, 100)) } };
     }));
 }
 
@@ -253,21 +273,22 @@ async function captureMode(b, result) {
         try {
           await load(page, route);
           await shoot(page, join(job.out_dir, "shots", name), width, shot);
-          const c = await page.evaluate(pageChecks, { tinyPx: TINY_PX, sample: SAMPLE });
+          const c = await page.evaluate(pageChecks, { tinyPx: TINY_PX, sample: SAMPLE, maxTargets: MAX_TARGETS });
           const base = { route, viewport: width, theme };
           result.checks.push({ ...base, check: "overflow", rule_id: "DK_FIXED_WIDTH_OVERFLOW",
             status: c.overflow.scrollWidth > c.overflow.width ? "fail" : "pass",
             detail: `page ${c.overflow.scrollWidth}px wide in a ${c.overflow.width}px viewport; ${c.overflow.count} elements past the edge`,
-            items: c.overflow.items });
+            items: c.overflow.items, targets: c.overflow.targets });
           if (theme === job.themes[0] && width === Math.min(...job.viewports)) {
             result.checks.push({ ...base, check: "tiny-text", rule_id: "DK_TINY_TEXT",
-              status: c.tiny.count ? "fail" : "pass", detail: `${c.tiny.count} text elements under ${TINY_PX}px`, items: c.tiny.items });
+              status: c.tiny.count ? "fail" : "pass", detail: `${c.tiny.count} text elements under ${TINY_PX}px`, items: c.tiny.items, targets: c.tiny.targets });
           }
           if (theme === job.themes[0] && width === Math.max(...job.viewports)) {
             const f = await focusCheck(page);
             result.checks.push({ ...base, check: "focus-visible", rule_id: "DK_FOCUS_OUTLINE_REMOVED",
               status: f.count ? "fail" : f.visited ? "pass" : "n/a",
-              detail: `${f.visited} elements reached with Tab; ${f.count} show no visible change on focus`, items: f.items });
+              detail: `${f.visited} elements reached with Tab; ${f.count} show no visible change on focus`, items: f.items,
+              targets: f.targets });
           }
         } catch (err) {
           Object.assign(shot, { status: "error", error: errorText(err) });
@@ -287,7 +308,8 @@ async function captureMode(b, result) {
       result.checks.push({ route, viewport: Math.max(...job.viewports), theme: "reduced-motion", check: "reduced-motion",
         rule_id: "DK_MOTION_NO_REDUCED_MOTION", status: running.length ? "fail" : "pass",
         detail: `${running.length} infinite animations still running with reduced motion requested`,
-        items: [...new Set(running)].slice(0, SAMPLE) });
+        items: [...new Set(running.map((r) => r.label))].slice(0, SAMPLE),
+        targets: running.map((r) => r.target).filter(Boolean).slice(0, MAX_TARGETS) });
     } catch (err) {
       result.checks.push({ route, check: "reduced-motion", rule_id: "DK_MOTION_NO_REDUCED_MOTION", status: "error",
         detail: errorText(err), items: [] });

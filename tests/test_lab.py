@@ -359,6 +359,20 @@ class LabServer(unittest.TestCase):
         self.assertEqual(res.status, 400)
 
 
+    def test_evidence_through_the_api(self):
+        scan = {"mode": "standalone", "status": "ok", "findings": [
+            {"rule_id": "DK_TINY_TEXT", "severity": "LOW", "evidence": [{"path": "src/theme.css", "line_start": 1}]}]}
+        res, _ = self.request("POST", "/api/evidence", {"scan": scan}, headers={"X-Lab-Token": "wrong"})
+        self.assertEqual(res.status, 403)
+        for body in [{"scan": "nope"}, {"scan": scan, "run_id": 5}, {"scan": scan, "run_id": "20990101T000000000Z-00000000"}]:
+            res, _ = self.request("POST", "/api/evidence", body)
+            self.assertEqual(res.status, 400, body)
+        res, data = self.request("POST", "/api/evidence", {"scan": scan})
+        ev = json.loads(data)
+        self.assertEqual((res.status, ev["findings"][0]["status"]), (200, "untested"))
+        self.assertTrue((self.project / ".ipaud" / "lab" / "evidence.json").is_file())
+
+
 class LabUi(unittest.TestCase):
     def test_lab_ui_passes_the_kits_own_rules(self):
         sys.path.insert(0, str(KIT / "scripts"))

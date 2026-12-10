@@ -186,3 +186,36 @@ Limits: an edit beats the project's definition on those selectors; a project tha
 Both POSTs share the capture lock, need the Lab token like every POST, and refuse to run (writing nothing) without Playwright. Lab files are written through a helper that refuses a link in place of the file.
 
 Not built: perceptual diff, Component Lab, comparing two design profiles (they have no token sets), Python Playwright.
+
+## What 0.8 built: rendered evidence
+
+```
+lab/
+  evidence.py   static findings x render checks -> .ipaud/lab/evidence.json (also a CLI)
+```
+
+The static rules are Level B: text cannot prove what renders. Four of them have a render check (Visual tab) and one also has the motion comparison (Motion tab). "Attach rendered evidence" in the Audit view, or `python3 lab/evidence.py <project> --scan scan.json [--run ID]`, joins them:
+
+| Status | Means |
+|---|---|
+| `matched` | the check failed and a failing element's id or class appears in the finding's source (its line and the 6 above it, so a CSS rule's selector counts); `matched_by` names the token, check, route and viewport |
+| `reproduced` | the check failed on the tested routes; no failing element could be tied to this finding |
+| `not_reproduced` | the check passed on every tested route and viewport; the finding may sit on a route or state not rendered |
+| `untested` | the rule has no render check, or no run ran it |
+
+| Rule | Render check |
+|---|---|
+| `DK_FIXED_WIDTH_OVERFLOW` | overflow |
+| `DK_TINY_TEXT` | tiny-text |
+| `DK_FOCUS_OUTLINE_REMOVED` | focus-visible |
+| `DK_MOTION_NO_REDUCED_MOTION` | reduced-motion, and elements that still loop in the motion comparison |
+
+A match is a lead, not proof: the name ties an element to the code, not this line to the failure. Capture records up to 50 failing elements per check as `{tag, id, classes}` for this; the source text is split into words once and looked up, so the cost stays linear in the text, with caps on checks, targets, tokens (2,000), lines per finding and a 30 s budget (findings past it are `untested`). Names too generic to tie an element to one finding (`flex`, `container`, Tailwind scale utilities like `p-4` or `text-sm`) are ignored; arbitrary values (`w-[520px]`, `text-[10px]`) count. A finding whose file changed after the run is marked `stale`. Source text is read only inside the project.
+
+The file (`schema: ipaud-lab-evidence/1`) carries the run and motion comparison it used, per-rule status and per-finding status. It never changes a severity, a level or a score: in akos mode the review keeps AKOS's scoring and cites the status as evidence (the Kit's `review`, `audit` and `visual-qa` skills say how). Anyone who can write the project folder can write `.ipaud/lab/`, so the evidence is as trustworthy as the project: the file says so (`provenance`), and the Audit view shows the run, its base URL and that caveat.
+
+| Endpoint | Method | Does |
+|---|---|---|
+| `/api/evidence` | POST | `{scan, run_id?}`: builds and saves the evidence (capture lock, Lab token) |
+
+Not built: tying elements to findings by source maps (the match is by name), render checks for the other eight rules.

@@ -42,6 +42,12 @@
         </dl>
         <p class="fineprint" id="scan-meta">No scan yet.</p>
         <p class="fineprint">Static signals, not verdicts. Rendered contrast, layout and focus need a browser check.</p>
+        <section class="evidence-box" aria-labelledby="evidence-title">
+          <h2 id="evidence-title">Rendered evidence</h2>
+          <p class="fineprint" id="evidence-meta">Ties the render checks of the newest Visual run and the last Motion comparison to these findings. Severities and scores do not change.</p>
+          <button id="attach-evidence" disabled>Attach rendered evidence</button>
+          <dl class="evidence-counts" id="evidence-counts"></dl>
+        </section>
       </aside>
       <div class="ledger">
         <form class="filters" id="filters" aria-label="Filter findings">
@@ -51,6 +57,9 @@
           <label>Rule <select id="f-rule"><option value="">Any</option></select></label>
           <label>Confidence
             <select id="f-confidence"><option value="">Any</option><option>Certain</option><option>High</option><option>Moderate</option><option>Low</option></select>
+          </label>
+          <label>Rendered
+            <select id="f-rendered"><option value="">Any</option><option value="matched">matched</option><option value="reproduced">reproduced</option><option value="not_reproduced">not reproduced</option><option value="untested">untested</option></select>
           </label>
           <label class="grow">Path contains <input type="search" id="f-path" autocomplete="off"></label>
         </form>
