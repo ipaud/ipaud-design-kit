@@ -23,7 +23,7 @@ def cli(argv) -> int:
 class RegistryParserCase(unittest.TestCase):
     def test_parses_every_kit_registry(self):
         rules = standalone.load_rules()
-        self.assertEqual(len(rules), 5)
+        self.assertEqual(len(rules), 12)
         for rule in rules:
             self.assertTrue(rule["id"].startswith("DK_"))
             self.assertIn(rule["severity"]["default"], standalone.SEVERITIES)

@@ -1,0 +1,6 @@
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; }
+}
+.sr-only { position: absolute !important; }
+@media print { nav { display: none !important; } }
+/* margin: 0 !important; */

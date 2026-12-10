@@ -20,7 +20,7 @@ AXES = {
     "color": {"neutral", "neutral-dark", "brand-accent", "content-led"},
 }
 # Safety-floor rules: a visual direction can never mark them as intended.
-FLOOR_RULES = {"DK_FOCUS_OUTLINE_REMOVED", "DK_TINY_TEXT", "DK_MOTION_NO_REDUCED_MOTION"}
+FLOOR_RULES = {"DK_FOCUS_OUTLINE_REMOVED", "DK_TINY_TEXT", "DK_MOTION_NO_REDUCED_MOTION", "DK_FIXED_WIDTH_OVERFLOW"}
 
 manifest = json.loads((root / ".claude-plugin/plugin.json").read_text())
 assert manifest["name"] == "ipaud-design-kit"
@@ -35,7 +35,7 @@ assert len(skills) == 11 and len(agents) == 4
 
 rules = load_rules()
 rule_ids = {r["id"] for r in rules}
-assert len(rules) == 5 and all((root / r["detector"]).is_file() for r in rules)
+assert len(rules) == 12 and all((root / r["detector"]).is_file() for r in rules)
 root_manifest = parse_registry((root / "rule-root.yaml").read_text())
 assert root_manifest == {"schema_version": 1, "name": "ipaud-design-kit", "id_prefix": "DK_", "akos_rule_contract": 1}
 assert all(i.startswith("DK_") for i in rule_ids)

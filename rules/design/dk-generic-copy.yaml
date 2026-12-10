@@ -1,0 +1,18 @@
+id: DK_GENERIC_COPY
+title: Placeholder or stock interface copy
+domain: design
+level: B
+severity:
+  default: LOW
+confidence: Low
+related_packs:
+  - content/ux-writing
+detector: rules/design/dk-generic-copy.py
+applies_to:
+  glob: ["**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte", "**/*.astro"]
+  target: project-source
+recommendation: Replace it with copy specific to this product and its users; run the AKOS copy lens for tone and clarity.
+references:
+  - https://www.nngroup.com/articles/be-succinct-writing-for-the-web/
+version: 1
+status: stable

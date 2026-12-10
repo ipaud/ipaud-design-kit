@@ -1,0 +1,9 @@
+case_id: radius-drift-flagged
+domain: design
+level: B
+rules_under_test: [DK_RADIUS_SCALE_DRIFT]
+must_detect:
+  - rule_id: DK_RADIUS_SCALE_DRIFT
+    path: fixture/src/cards.css
+    line: 1
+must_not_detect: []

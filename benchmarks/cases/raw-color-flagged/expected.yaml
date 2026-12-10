@@ -1,0 +1,12 @@
+case_id: raw-color-flagged
+domain: design
+level: B
+rules_under_test: [DK_RAW_COLOR]
+must_detect:
+  - rule_id: DK_RAW_COLOR
+    path: fixture/src/btn.css
+    line: 2
+  - rule_id: DK_RAW_COLOR
+    path: fixture/src/Tag.tsx
+    line: 1
+must_not_detect: []

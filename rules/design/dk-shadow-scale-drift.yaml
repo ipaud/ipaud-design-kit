@@ -1,0 +1,19 @@
+id: DK_SHADOW_SCALE_DRIFT
+title: Many unrelated literal shadows
+domain: design
+level: B
+severity:
+  default: LOW
+confidence: Moderate
+related_packs:
+  - ux/refactoring-ui
+  - frontend/design-systems
+detector: rules/design/dk-shadow-scale-drift.py
+applies_to:
+  glob: ["**/*.css", "**/*.scss", "**/*.sass", "**/*.less", "**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte", "**/*.astro"]
+  target: project-source
+recommendation: Define a few elevation levels as tokens and use only those, so depth reads as a system rather than one-off effects.
+references:
+  - https://developer.mozilla.org/en-US/docs/Web/CSS/box-shadow
+version: 1
+status: stable

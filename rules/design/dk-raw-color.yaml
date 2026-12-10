@@ -1,0 +1,19 @@
+id: DK_RAW_COLOR
+title: Literal colour outside a token definition
+domain: design
+level: B
+severity:
+  default: LOW
+confidence: Moderate
+related_packs:
+  - frontend/design-systems
+  - ux/refactoring-ui
+detector: rules/design/dk-raw-color.py
+applies_to:
+  glob: ["**/*.css", "**/*.scss", "**/*.sass", "**/*.less", "**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte", "**/*.astro"]
+  target: project-source
+recommendation: Define the colour once as a semantic token (a custom property or theme entry) and reference the token, so themes and contrast fixes happen in one place.
+references:
+  - https://developer.mozilla.org/en-US/docs/Web/CSS/Using_CSS_custom_properties
+version: 1
+status: stable

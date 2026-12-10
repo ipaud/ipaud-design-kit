@@ -1,0 +1,8 @@
+case_id: real-important-motion-off-not-flagged
+domain: design
+level: A
+rules_under_test: [DK_IMPORTANT]
+must_detect: []
+must_not_detect:
+  - rule_id: DK_IMPORTANT
+    path: fixture/public/doc.html

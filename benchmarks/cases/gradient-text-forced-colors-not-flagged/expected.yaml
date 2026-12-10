@@ -1,0 +1,8 @@
+case_id: gradient-text-forced-colors-not-flagged
+domain: design
+level: B
+rules_under_test: [DK_GRADIENT_TEXT]
+must_detect: []
+must_not_detect:
+  - rule_id: DK_GRADIENT_TEXT
+    path: fixture/src/Hero.tsx

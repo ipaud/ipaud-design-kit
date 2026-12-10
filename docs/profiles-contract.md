@@ -31,7 +31,7 @@ intended_signals: ["DK_GLASS_NO_FALLBACK"]
 ---
 ```
 
-`intended_signals` lists Kit rules whose findings follow from the direction. A reviewer reads such a finding as "verify the execution" (contrast, fallback), not "reconsider the choice". It may not contain `DK_FOCUS_OUTLINE_REMOVED`, `DK_TINY_TEXT` or `DK_MOTION_NO_REDUCED_MOTION`.
+`intended_signals` lists Kit rules whose findings follow from the direction. A reviewer reads such a finding as "verify the execution" (contrast, fallback), not "reconsider the choice". It may not contain the accessibility-floor rules `DK_FOCUS_OUTLINE_REMOVED`, `DK_TINY_TEXT`, `DK_MOTION_NO_REDUCED_MOTION` or `DK_FIXED_WIDTH_OVERFLOW`.
 
 ## Initial profiles
 

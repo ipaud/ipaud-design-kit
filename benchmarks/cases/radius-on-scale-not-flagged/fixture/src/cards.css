@@ -1,0 +1,5 @@
+:root { --radius-sm: 4px; --radius-md: 8px; --radius-lg: 16px; --radius-xl: 24px; }
+.a { border-radius: var(--radius-md); }
+.pill { border-radius: 9999px; }
+.b { border-radius: 8px; }
+.c { border-radius: 0.5rem; }

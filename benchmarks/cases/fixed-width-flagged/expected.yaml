@@ -1,0 +1,15 @@
+case_id: fixed-width-flagged
+domain: design
+level: B
+rules_under_test: [DK_FIXED_WIDTH_OVERFLOW]
+must_detect:
+  - rule_id: DK_FIXED_WIDTH_OVERFLOW
+    path: fixture/src/layout.css
+    line: 2
+  - rule_id: DK_FIXED_WIDTH_OVERFLOW
+    path: fixture/src/layout.css
+    line: 4
+  - rule_id: DK_FIXED_WIDTH_OVERFLOW
+    path: fixture/src/Modal.tsx
+    line: 1
+must_not_detect: []

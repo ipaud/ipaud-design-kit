@@ -1,0 +1,19 @@
+id: DK_RADIUS_SCALE_DRIFT
+title: Many unrelated literal corner radii
+domain: design
+level: B
+severity:
+  default: LOW
+confidence: Moderate
+related_packs:
+  - ux/refactoring-ui
+  - frontend/design-systems
+detector: rules/design/dk-radius-scale-drift.py
+applies_to:
+  glob: ["**/*.css", "**/*.scss", "**/*.sass", "**/*.less", "**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte", "**/*.astro"]
+  target: project-source
+recommendation: Define a small radius scale as tokens (for example --radius-sm, --radius-md, --radius-lg) and use only those.
+references:
+  - https://developer.mozilla.org/en-US/docs/Web/CSS/Using_CSS_custom_properties
+version: 1
+status: stable

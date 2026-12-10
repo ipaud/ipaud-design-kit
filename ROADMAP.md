@@ -2,14 +2,14 @@
 
 Last reviewed: 2026-12-10.
 
-## Now (0.3.0, local branch `feat/akos-bridge`)
+## Now (0.4.0, local branch `feat/akos-bridge`)
 
-- AKOS bridge and standalone runner; 5 AKOS-contract detectors; 17 benchmark cases; design profiles contract.
+- AKOS bridge and standalone runner; all 12 v0.2 rules ported to the AKOS contract; 35 benchmark cases; design profiles contract.
 - Waiting on: review, then release of the AKOS branch `feat/external-rule-roots` (akos mode needs it).
 
 ## Next
 
-- Port or retire the other 7 v0.2 rules per `docs/detector-migration.md` (gradient text, radius drift, colours outside tokens, fixed width). One real-project run per rule before it ships.
+- Real-project evidence for `DK_GRADIENT_TEXT` and `DK_GENERIC_COPY` (no hits yet outside the corpus).
 - Choose a license (blocks any sharing).
 - CI for the Kit: unit tests, `validate.py`, parity and parser-equivalence tests against a pinned AKOS.
 

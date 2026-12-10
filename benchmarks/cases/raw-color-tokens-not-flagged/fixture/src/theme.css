@@ -1,0 +1,8 @@
+:root {
+  --brand: #0a7cff;
+  --surface: oklch(98% 0 0);
+}
+@theme {
+  --color-ink: #111;
+}
+.btn { background: var(--brand); color: white; border-color: currentColor; }

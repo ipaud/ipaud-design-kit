@@ -1,0 +1,9 @@
+case_id: important-flagged
+domain: design
+level: A
+rules_under_test: [DK_IMPORTANT]
+must_detect:
+  - rule_id: DK_IMPORTANT
+    path: fixture/src/overrides.css
+    line: 2
+must_not_detect: []

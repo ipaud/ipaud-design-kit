@@ -1,0 +1,19 @@
+id: DK_FIXED_WIDTH_OVERFLOW
+title: Fixed width of 400px or more with no responsive limit
+domain: design
+level: B
+severity:
+  default: MEDIUM
+confidence: Moderate
+related_packs:
+  - mobile/responsive-web
+  - ux/wcag
+detector: rules/design/dk-fixed-width-overflow.py
+applies_to:
+  glob: ["**/*.css", "**/*.scss", "**/*.sass", "**/*.less", "**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte", "**/*.astro"]
+  target: project-source
+recommendation: Let the element shrink: use max-width with width: 100%, a fluid unit, or apply the fixed width only from a breakpoint up, so content reflows at 320 CSS px.
+references:
+  - https://www.w3.org/WAI/WCAG22/Understanding/reflow.html
+version: 1
+status: stable

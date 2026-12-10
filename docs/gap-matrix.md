@@ -24,7 +24,7 @@ D = duplicated by us, C = complementary (we should defer to or integrate with it
 |---|---|---|---|
 | Doctrine with authority levels and a safety floor | AKOS core, packs (WCAG, Refactoring UI, Apple HIG, NN/g, Krug…) | none of the nine | **ours**; nobody else ranks sources |
 | Review pipeline with severity, confidence, coverage, decision, history | AKOS | Impeccable (critique/audit scores), Vercel (findings list) | **ours**; keep AKOS as the single verdict |
-| Deterministic static detectors with evidence | 5 Kit rules (AKOS contract) + 10 AKOS rules | Impeccable (large rule set, SARIF), Taste (copy linter) | **D/C**: do not race Impeccable on rule count; keep a small, honest, benchmarked set tied to AKOS doctrine |
+| Deterministic static detectors with evidence | 12 Kit rules (AKOS contract) + 10 AKOS rules | Impeccable (large rule set, SARIF), Taste (copy linter) | **D/C**: do not race Impeccable on rule count; keep a small, honest, benchmarked set tied to AKOS doctrine |
 | Rendered-page checks (focus, contrast over glass, reduced motion) | none (prose only) | Impeccable (rendered URL), Taste (headless Chrome), Playwright MCP | **G**: plan via user-installed Playwright (Design Lab phase 3) |
 | SARIF / CI annotations | JSON + exit codes | Impeccable | **G**, small: SARIF writer from AKOS JSON when CI needs it |
 | Aesthetic direction prompts | Kit skills (`redesign`, `deslop`, `apple`), AKOS Level 0 anti-template stance | Frontend Design, Taste, Impeccable steering | **C**: Kit says "one primary direction skill at a time"; keep ours thin |
@@ -33,7 +33,7 @@ D = duplicated by us, C = complementary (we should defer to or integrate with it
 | Tokens extraction / export | none | Impeccable (`extract`), UI UX Pro Max | **G**: Design Lab phase 2 |
 | Motion craft | AKOS packs touch motion; Kit `motion` skill (prose); `DK_MOTION_NO_REDUCED_MOTION`, `DK_TRANSITION_ALL` | Emil Kowalski skills (deep), Vercel rules | **C**: defer to Emil's guidance for craft; we keep only checks with an accessibility or performance reason |
 | Apple-style direction | AKOS `ux/apple-hig` pack (L1, platform owner), 5 Kit profiles | Apple Design Skills, Emil's `apple-design` | **C**: ours is sourced from the platform owner; theirs are community (L4) and cannot be a pack source |
-| Copy quality | AKOS `content/ux-writing`, copy lens | Taste copy linter, Vercel copy rules | **D**: v0.2 `generic-copy` regex retired in favour of the AKOS copy lens |
+| Copy quality | AKOS `content/ux-writing`, copy lens | Taste copy linter, Vercel copy rules | **D**: `DK_GENERIC_COPY` only catches placeholders and a few stock phrases (LOW, Low); tone and clarity stay with the AKOS copy lens |
 | Visual regression | none | none of the nine ships diffing | **G** for everyone: Design Lab phase 3 |
 | Multi-tool distribution (Codex, Cursor…) | AKOS: Claude Code, Codex, templates; Kit: Claude Code only | Impeccable (~20 tools) | low priority until the Kit has a license |
 

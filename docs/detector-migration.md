@@ -1,6 +1,6 @@
 # Detector migration: v0.2 regex rules → AKOS-contract rules
 
-v0.2 had 12 rules in one regex table. v0.3 ports five to the AKOS rule contract and plans the rest. Severity map used when porting: P1 → HIGH, P2 → MEDIUM, P3 → LOW; Level B rules are capped at MEDIUM (AKOS contract).
+v0.2 had 12 rules in one regex table. v0.3 ported five to the AKOS rule contract; v0.4 ports the other seven. All twelve are done. Severity map used when porting: P1 → HIGH, P2 → MEDIUM, P3 → LOW; Level B rules are capped at MEDIUM (AKOS contract).
 
 ## Principle
 
@@ -18,19 +18,23 @@ A gradient, a shadow, a large radius or a translucent surface is a design choice
 
 Each has a registry (`rules/design/*.yaml`), a detector, positive / near-miss / edge benchmark cases, unit tests, and raises instead of returning a clean result on unreadable input.
 
-## Planned (not in 0.3)
+## Ported in 0.4 (phase 2)
 
-| v0.2 | Plan | Why |
-|---|---|---|
-| gradient | Narrow to **gradient text** (`bg-clip-text` / `background-clip: text` + gradient). Level B, LOW. | Text over a gradient is the one case where contrast cannot be checked statically. A gradient background alone is direction. |
-| large-radius | Replace with **radius-scale drift**: more than N distinct literal radii outside tokens. Level B, LOW. | One large radius is a choice; many unrelated radii are inconsistency (Refactoring UI scale rule). |
-| heavy-shadow | **Drop.** Leave to the frontend lens with the design profile's `depth` axis. | Purely aesthetic; no text-level risk to detect. |
-| arbitrary-color | Narrow to **literal colours outside token definitions** (skip `--token: #hex` lines and theme files). Level B, LOW. | v0.2 flagged the token definitions themselves. |
-| fixed-width | Fix the `max-width` bug, then narrow to literal widths ≥ 400px with no `max-width`/responsive variant nearby. Level B, MEDIUM. | v0.2 matched `max-width`, which prevents overflow. |
-| generic-copy | **Drop as a detector.** Hand to the AKOS copy lens (`akos-copy-reviewer`). | A phrase list goes stale and judges tone without context. |
-| important | Level A, LOW, or drop after a real-project run shows whether it carries signal. | Often legitimate (utilities, third-party overrides). |
+Two v0.2 rules were planned as "drop" because they flagged taste. They are ported as successors that flag a risk instead, so all twelve now have a contract rule.
 
-## Real-project run (authoring step 6)
+| v0.2 | v0.4 rule | Level | Severity | Confidence | Fires when |
+|---|---|---|---|---|---|
+| gradient (P3) | `DK_GRADIENT_TEXT` | B | LOW | Moderate | gradient-filled transparent text with no solid colour fallback (`bg-clip-text text-transparent` + gradient, or a `background-clip: text` block with no solid `color`); skipped with `forced-colors:`/`@supports` handling |
+| large-radius (P3) | `DK_RADIUS_SCALE_DRIFT` | B | LOW | Moderate | 4+ distinct literal radii across the scan (CSS literals, `rounded-[..]`); named steps, var(), 0 and pills ignored; one finding per file that introduces values |
+| heavy-shadow (P3) | `DK_SHADOW_SCALE_DRIFT` | B | LOW | Moderate | 4+ distinct literal shadows across the scan; CSS and Tailwind spellings of one value count once; one finding per file |
+| arbitrary-color (P2) | `DK_RAW_COLOR` | B | LOW | Moderate | literal colour in a colour property or `bg-[#..]`-style value; custom-property and `@theme` definitions never match; box-shadow colours left to the shadow rule; one finding per file listing the lines |
+| fixed-width (P2) | `DK_FIXED_WIDTH_OVERFLOW` | B | MEDIUM | Moderate (Low on absolute/fixed decoration) | width/min-width ≥ 400px or 25rem with no `max-width`, no min-width query, no breakpoint variant, no `max-w-`, not inside a horizontal scroller. `max-width` and media-query headers no longer match (v0.2 bug) |
+| generic-copy (P3) | `DK_GENERIC_COPY` | B | LOW, Low; placeholders MEDIUM, High | | placeholders (lorem ipsum, "Your Company", "John Doe"…) and a short stock-phrase list; input `placeholder` attributes skipped; one finding per line; the AKOS copy lens has the last word |
+| important (P3) | `DK_IMPORTANT` | A | LOW | High | `!important` outside reduced-motion, contrast, forced-colors and print blocks, visually-hidden utilities and motion-off overrides (`animation: none !important`); one finding per file |
+
+All twelve have registry, detector, positive / near-miss / edge benchmark cases and unit tests. Every rule skips minified or generated bundles (average line over 1,000 characters), which repeat the source at unreadable locations.
+
+## Real-project run, phase 1 (authoring step 6)
 
 Run read-only, in akos mode, on two local Tailwind + shadcn/Radix projects (names withheld: this repo may be published). Counting each source file once, findings went from 71 to 60 after fixing the false-positive classes the run exposed. The numbers are a snapshot, not a precision claim; most remaining findings are LOW (small text, `transition-all` in generated UI components) or real (looping landing-page animation with no reduced-motion path).
 
@@ -43,3 +47,18 @@ Run read-only, in akos mode, on two local Tailwind + shadcn/Radix projects (name
 | skeleton `animate-pulse` at MEDIUM | LOW, like spinners |
 
 Also found: a copied git worktree inside a hidden folder doubled every finding (AKOS does not prune hidden folders), and three large repositories exceeded AKOS's 10,000-file budget and failed closed (exit 1). Scan `src/` in those cases. Both are listed in [risks.md](risks.md).
+
+## Real-project run, phase 2
+
+Read-only, akos mode, four local projects: the two above, plus a single-file HTML document and a static-export site. The seven new rules first produced 405 findings. Fixing the noise below brought that to 37, with identical results in standalone mode.
+
+| Class found | Fix |
+|---|---|
+| one finding per literal colour or `!important` (104 and 61 on single files) | one finding per file, lines listed in the detail |
+| minified CSS and exported HTML under a build folder | skip minified/generated bundles in every rule |
+| `animation: none !important` behind a data-attribute motion switch | motion-off override exempt, like reduced motion |
+| wide tables and grids inside `overflow-x-auto` | skipped: the scroller is the fix |
+| absolutely positioned decorative circles | Low confidence |
+| 31 radius and 28 shadow findings in one document | drift grouped per file |
+
+`DK_GRADIENT_TEXT` and `DK_GENERIC_COPY` produced no findings on these projects; they are covered by the corpus only so far.

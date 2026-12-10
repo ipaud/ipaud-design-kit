@@ -1,0 +1,10 @@
+case_id: gradient-text-with-fallback-not-flagged
+domain: design
+level: B
+rules_under_test: [DK_GRADIENT_TEXT]
+must_detect: []
+must_not_detect:
+  - rule_id: DK_GRADIENT_TEXT
+    path: fixture/src/hero.css
+  - rule_id: DK_GRADIENT_TEXT
+    path: fixture/src/Badge.tsx

@@ -1,0 +1,18 @@
+id: DK_IMPORTANT
+title: !important declaration
+domain: design
+level: A
+severity:
+  default: LOW
+confidence: High
+related_packs:
+  - frontend/css
+detector: rules/design/dk-important.py
+applies_to:
+  glob: ["**/*.css", "**/*.scss", "**/*.sass", "**/*.less", "**/*.html", "**/*.vue", "**/*.svelte", "**/*.astro"]
+  target: project-source
+recommendation: Fix the specificity or the cascade layer instead; keep !important for utilities and user-preference overrides such as reduced motion.
+references:
+  - https://developer.mozilla.org/en-US/docs/Web/CSS/important
+version: 1
+status: stable

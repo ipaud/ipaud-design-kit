@@ -1,0 +1,6 @@
+.panel { width: 640px; max-width: 100%; }
+.page { max-width: 1200px; }
+@media (min-width: 768px) {
+  .side { width: 480px; }
+}
+.small { width: 320px; }

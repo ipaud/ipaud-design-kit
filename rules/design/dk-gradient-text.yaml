@@ -1,0 +1,20 @@
+id: DK_GRADIENT_TEXT
+title: Gradient-filled text with no solid fallback colour
+domain: design
+level: B
+severity:
+  default: LOW
+confidence: Moderate
+related_packs:
+  - ux/wcag
+  - frontend/css
+detector: rules/design/dk-gradient-text.py
+applies_to:
+  glob: ["**/*.css", "**/*.scss", "**/*.sass", "**/*.less", "**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte", "**/*.astro"]
+  target: project-source
+recommendation: Check contrast at both ends of the gradient against the real background, and set a solid colour first so the text stays visible where background-clip: text is unsupported or forced colours apply.
+references:
+  - https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html
+  - https://developer.mozilla.org/en-US/docs/Web/CSS/background-clip
+version: 1
+status: stable

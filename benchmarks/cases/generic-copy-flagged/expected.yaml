@@ -1,0 +1,12 @@
+case_id: generic-copy-flagged
+domain: design
+level: B
+rules_under_test: [DK_GENERIC_COPY]
+must_detect:
+  - rule_id: DK_GENERIC_COPY
+    path: fixture/src/Landing.tsx
+    line: 3
+  - rule_id: DK_GENERIC_COPY
+    path: fixture/src/Landing.tsx
+    line: 4
+must_not_detect: []

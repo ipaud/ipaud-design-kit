@@ -1,0 +1,10 @@
+case_id: raw-color-tokens-not-flagged
+domain: design
+level: B
+rules_under_test: [DK_RAW_COLOR]
+must_detect: []
+must_not_detect:
+  - rule_id: DK_RAW_COLOR
+    path: fixture/src/theme.css
+  - rule_id: DK_RAW_COLOR
+    path: fixture/src/Icon.tsx

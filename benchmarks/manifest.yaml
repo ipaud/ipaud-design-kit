@@ -34,3 +34,39 @@ cases:
     path: cases/real-focus-descendant-variant-not-flagged
   - id: real-glass-near-opaque-not-flagged
     path: cases/real-glass-near-opaque-not-flagged
+  - id: gradient-text-flagged
+    path: cases/gradient-text-flagged
+  - id: gradient-text-with-fallback-not-flagged
+    path: cases/gradient-text-with-fallback-not-flagged
+  - id: gradient-text-forced-colors-not-flagged
+    path: cases/gradient-text-forced-colors-not-flagged
+  - id: radius-drift-flagged
+    path: cases/radius-drift-flagged
+  - id: radius-on-scale-not-flagged
+    path: cases/radius-on-scale-not-flagged
+  - id: shadow-drift-flagged
+    path: cases/shadow-drift-flagged
+  - id: shadow-on-scale-not-flagged
+    path: cases/shadow-on-scale-not-flagged
+  - id: raw-color-flagged
+    path: cases/raw-color-flagged
+  - id: raw-color-tokens-not-flagged
+    path: cases/raw-color-tokens-not-flagged
+  - id: fixed-width-flagged
+    path: cases/fixed-width-flagged
+  - id: fixed-width-limited-not-flagged
+    path: cases/fixed-width-limited-not-flagged
+  - id: generic-copy-flagged
+    path: cases/generic-copy-flagged
+  - id: generic-copy-placeholder-attr-not-flagged
+    path: cases/generic-copy-placeholder-attr-not-flagged
+  - id: important-flagged
+    path: cases/important-flagged
+  - id: important-legit-contexts-not-flagged
+    path: cases/important-legit-contexts-not-flagged
+  - id: real-fixed-width-scroll-container-not-flagged
+    path: cases/real-fixed-width-scroll-container-not-flagged
+  - id: real-important-motion-off-not-flagged
+    path: cases/real-important-motion-off-not-flagged
+  - id: real-minified-bundle-not-flagged
+    path: cases/real-minified-bundle-not-flagged
