@@ -1,0 +1,8 @@
+case_id: motion-guard-in-other-file-not-flagged
+domain: design
+level: B
+rules_under_test: [DK_MOTION_NO_REDUCED_MOTION]
+must_detect: []
+must_not_detect:
+  - rule_id: DK_MOTION_NO_REDUCED_MOTION
+    path: fixture/src/glow.css

@@ -1,3 +1,18 @@
+---
+schema_version: 1
+id: icloud-web
+name: iCloud Web
+best_for: Friendly consumer web app
+axes:
+  density: medium
+  radius: large
+  depth: medium
+  material: translucent-optional
+  motion: subtle
+  type: system
+  color: neutral
+intended_signals: ["DK_GLASS_NO_FALLBACK"]
+---
 # icloud-web
 
 Best for: Friendly consumer web app.

@@ -1,4 +1,4 @@
-# IPAUD Design Kit v0.2.0
+# IPAUD Design Kit v0.3.0
 Plugin local para Claude Code. Skills originales en inglés (respuestas en el idioma del usuario), ocho perfiles visuales, cuatro agentes de revisión y plantillas. No instala dependencias ni modifica aplicaciones automáticamente.
 
 ## Inicio (Mac/Linux)
@@ -26,14 +26,16 @@ Consulta references/integrations.md. Para Playwright, revisa el repositorio y ej
 `python3 scripts/validate.py` verifica estructura, manifiesto, nombres y plantillas. No sustituye una prueba en Claude Code.
 
 ## Límites
-Incluye escáner textual heurístico; no incluye aún UI Lab ejecutable, escáner AST ni capturador automático. La auditoría es guiada por agentes y herramientas disponibles; las puntuaciones son heurísticas. No se ha publicado en GitHub. Sin licencia de distribución elegida todavía.
+Incluye escáner textual heurístico (Level A/B); no incluye aún UI Lab ejecutable, escáner AST ni capturador automático. La auditoría es guiada por agentes y herramientas disponibles; las puntuaciones son heurísticas. No se ha publicado en GitHub. Sin licencia de distribución elegida todavía.
 
-## Escáner estático (v0.2)
-Usa Python 3, sin dependencias ni red. Desde el proyecto:
+## Escáner estático (v0.3)
+Python 3, sin dependencias ni red. Cinco reglas con el contrato de reglas de AKOS (`rules/design/`): `DK_FOCUS_OUTLINE_REMOVED`, `DK_TINY_TEXT`, `DK_MOTION_NO_REDUCED_MOTION`, `DK_TRANSITION_ALL`, `DK_GLASS_NO_FALLBACK`. Cada hallazgo lleva nivel (A/B), severidad, confianza, evidencia y recomendación. Un degradado, una sombra, un radio grande o una transparencia nunca son un hallazgo por sí solos.
 ```sh
 python3 /ruta/ipaud-design-kit/scripts/scan.py . --format markdown
-python3 /ruta/ipaud-design-kit/scripts/scan.py . --format json > audit.json
+python3 /ruta/ipaud-design-kit/scripts/scan.py . --format json --fail-on MEDIUM
 ```
-También disponible como `/ipaud-design-kit:scan`. Usa `--disable RULE`, `--exclude GLOB` (repetibles) y `--fail-on P1` para CI opcional. Las señales no son defectos confirmados. No inspecciona JS dinámico, DOM ni CSS computado; puede detectar comentarios o código no usado. No incluye fragmentos de código en informes.
+Modo: si encuentra un AKOS compatible (`--akos-home`, `$AKOS_HOME` o `akos` en el PATH, comprobado con `akos rules contract`), las reglas se ejecutan dentro de AKOS (supresión, severidad por perfil, Review Summary e historial de AKOS). Si no, se usa el ejecutor autónomo, con los mismos hallazgos y sin perfiles ni puntuación. No instala nada. Para suprimir un hallazgo: comentario `akos:allow DK_REGLA` en la línea o hasta cuatro líneas antes.
 
-Pruebas: `python3 -m unittest discover -s tests -v`.
+Documentación: `docs/integration-contract.md`, `docs/detector-migration.md`, `docs/profiles-contract.md`, `docs/gap-matrix.md`, `docs/risks.md`, `docs/adr/`, `ROADMAP.md`.
+
+Pruebas: `python3 -m unittest discover -s tests -v` (con `AKOS_HOME=/ruta/AKOS` compara también el parser con el de AKOS; con `AKOS_REAL_HOME` compara ambos modos) y `python3 scripts/validate.py`. Benchmarks con AKOS: `akos benchmark run --root ./benchmarks --rules-root .`.

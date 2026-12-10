@@ -1,4 +1,6 @@
 # Quality rubric
+Standalone mode only. When AKOS is present, score with the AKOS Review Summary (core/scoring-model.md); the two scores are not comparable.
+
 Rate each dimension 0 (blocked), 1 (poor), 2 (mixed), 3 (good), 4 (excellent), or N/T (not tested). No score without evidence.
 | Dimension | Weight |
 |---|---:|

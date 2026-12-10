@@ -1,0 +1,8 @@
+case_id: glass-with-fallback-not-flagged
+domain: design
+level: B
+rules_under_test: [DK_GLASS_NO_FALLBACK]
+must_detect: []
+must_not_detect:
+  - rule_id: DK_GLASS_NO_FALLBACK
+    path: fixture/src/Nav.tsx

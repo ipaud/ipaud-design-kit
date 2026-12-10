@@ -1,3 +1,18 @@
+---
+schema_version: 1
+id: apple-pro
+name: Apple Pro
+best_for: Professional production tools
+axes:
+  density: high
+  radius: small
+  depth: flat
+  material: opaque
+  motion: minimal
+  type: system
+  color: neutral-dark
+intended_signals: []
+---
 # apple-pro
 
 Best for: Professional production tools.

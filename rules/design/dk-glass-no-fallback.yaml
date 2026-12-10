@@ -1,0 +1,20 @@
+id: DK_GLASS_NO_FALLBACK
+title: Backdrop blur with no fallback or reduced-transparency handling
+domain: design
+level: B
+severity:
+  default: LOW
+confidence: Low
+related_packs:
+  - ux/wcag
+  - ux/apple-hig
+detector: rules/design/dk-glass-no-fallback.py
+applies_to:
+  glob: ["**/*.css", "**/*.scss", "**/*.sass", "**/*.less", "**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte", "**/*.astro"]
+  target: project-source
+recommendation: Translucent material is a valid direction; verify it. Check text contrast against the busiest content that can pass beneath, and provide a near-opaque background under @supports not (backdrop-filter) or prefers-reduced-transparency.
+references:
+  - https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html
+  - https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-transparency
+version: 1
+status: stable

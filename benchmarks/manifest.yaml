@@ -1,0 +1,36 @@
+version: 1
+cases:
+  - id: focus-outline-removed-flagged
+    path: cases/focus-outline-removed-flagged
+  - id: focus-outline-replaced-not-flagged
+    path: cases/focus-outline-replaced-not-flagged
+  - id: focus-outline-cn-multiline-not-flagged
+    path: cases/focus-outline-cn-multiline-not-flagged
+  - id: tiny-text-flagged
+    path: cases/tiny-text-flagged
+  - id: tiny-text-near-miss-not-flagged
+    path: cases/tiny-text-near-miss-not-flagged
+  - id: motion-loop-flagged
+    path: cases/motion-loop-flagged
+  - id: motion-guard-in-other-file-not-flagged
+    path: cases/motion-guard-in-other-file-not-flagged
+  - id: motion-safe-variant-not-flagged
+    path: cases/motion-safe-variant-not-flagged
+  - id: transition-all-flagged
+    path: cases/transition-all-flagged
+  - id: transition-all-near-miss-not-flagged
+    path: cases/transition-all-near-miss-not-flagged
+  - id: transition-all-suppressed
+    path: cases/transition-all-suppressed
+  - id: glass-no-fallback-flagged
+    path: cases/glass-no-fallback-flagged
+  - id: glass-with-fallback-not-flagged
+    path: cases/glass-with-fallback-not-flagged
+  - id: glass-supports-rule-not-flagged
+    path: cases/glass-supports-rule-not-flagged
+  - id: glass-blur-none-not-flagged
+    path: cases/glass-blur-none-not-flagged
+  - id: real-focus-descendant-variant-not-flagged
+    path: cases/real-focus-descendant-variant-not-flagged
+  - id: real-glass-near-opaque-not-flagged
+    path: cases/real-glass-near-opaque-not-flagged

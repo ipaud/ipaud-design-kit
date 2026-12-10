@@ -11,4 +11,4 @@ Inventory routes, roles and key workflows. Inspect tokens, components, navigatio
 
 Rubric: ${CLAUDE_PLUGIN_ROOT}/references/rubric.md. User scope: $ARGUMENTS
 
-Static evidence: optionally run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/scan.py" . --format json` from the approved project root. Verify matches in context; do not treat them as proven defects or use counts as the Design Score.
+Static evidence: optionally run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/scan.py" . --format json` from the approved project root. It runs through AKOS when a compatible AKOS is installed (`mode: akos`) and standalone otherwise; it never installs anything. Each finding is a signal with a level and confidence, not a proven defect: verify it in context against DESIGN.md and its design profile. A rule listed in the profile's `intended_signals` marks an intended direction: verify the execution, do not reverse the choice. In akos mode, fold the findings into the AKOS Review Summary and scoring (as the akos-review deterministic pass) instead of the standalone rubric. Never use finding counts as a score.

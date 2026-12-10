@@ -1,0 +1,15 @@
+case_id: tiny-text-flagged
+domain: design
+level: B
+rules_under_test: [DK_TINY_TEXT]
+must_detect:
+  - rule_id: DK_TINY_TEXT
+    path: fixture/src/meta.css
+    line: 2
+  - rule_id: DK_TINY_TEXT
+    path: fixture/src/meta.css
+    line: 5
+  - rule_id: DK_TINY_TEXT
+    path: fixture/src/Tag.tsx
+    line: 1
+must_not_detect: []

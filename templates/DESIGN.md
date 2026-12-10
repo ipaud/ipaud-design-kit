@@ -1,4 +1,9 @@
+---
+design_profile: TBD
+---
 # Project design system
+`design_profile` is one of the Kit's profiles (profiles/*.md). It is a visual direction only, separate from the AKOS reasoning `profile:` in .akos/config.md, and never relaxes accessibility or security.
+
 - Product / audience / core tasks: TBD
 - Approved profile and rationale: TBD
 - Reference products and specific lessons: TBD

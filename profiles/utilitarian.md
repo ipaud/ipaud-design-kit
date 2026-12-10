@@ -1,3 +1,18 @@
+---
+schema_version: 1
+id: utilitarian
+name: Utilitarian
+best_for: Internal tools
+axes:
+  density: high
+  radius: small
+  depth: flat
+  material: opaque
+  motion: minimal
+  type: system
+  color: neutral
+intended_signals: []
+---
 # utilitarian
 
 Best for: Internal tools.

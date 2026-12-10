@@ -1,3 +1,18 @@
+---
+schema_version: 1
+id: modern-saas
+name: Modern SaaS
+best_for: Operational SaaS
+axes:
+  density: medium
+  radius: medium
+  depth: low
+  material: opaque
+  motion: subtle
+  type: brand
+  color: brand-accent
+intended_signals: []
+---
 # modern-saas
 
 Best for: Operational SaaS.

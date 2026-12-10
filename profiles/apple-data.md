@@ -1,3 +1,18 @@
+---
+schema_version: 1
+id: apple-data
+name: Apple Data
+best_for: Data-rich applications
+axes:
+  density: high
+  radius: small
+  depth: flat
+  material: opaque
+  motion: minimal
+  type: system
+  color: neutral
+intended_signals: []
+---
 # apple-data
 
 Best for: Data-rich applications.

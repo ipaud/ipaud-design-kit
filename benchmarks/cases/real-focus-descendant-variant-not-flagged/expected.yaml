@@ -1,0 +1,8 @@
+case_id: real-focus-descendant-variant-not-flagged
+domain: design
+level: B
+rules_under_test: [DK_FOCUS_OUTLINE_REMOVED]
+must_detect: []
+must_not_detect:
+  - rule_id: DK_FOCUS_OUTLINE_REMOVED
+    path: fixture/src/chart.tsx

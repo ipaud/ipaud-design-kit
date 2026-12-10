@@ -1,3 +1,18 @@
+---
+schema_version: 1
+id: apple-native
+name: Apple Native
+best_for: Desktop productivity
+axes:
+  density: medium
+  radius: small
+  depth: low
+  material: translucent-optional
+  motion: subtle
+  type: system
+  color: neutral
+intended_signals: ["DK_GLASS_NO_FALLBACK"]
+---
 # apple-native
 
 Best for: Desktop productivity.

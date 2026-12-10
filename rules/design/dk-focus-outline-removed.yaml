@@ -1,0 +1,20 @@
+id: DK_FOCUS_OUTLINE_REMOVED
+title: Focus outline removed with no visible replacement nearby
+domain: design
+level: B
+severity:
+  default: MEDIUM
+confidence: Moderate
+related_packs:
+  - ux/wcag
+  - frontend/css
+detector: rules/design/dk-focus-outline-removed.py
+applies_to:
+  glob: ["**/*.css", "**/*.scss", "**/*.sass", "**/*.less", "**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte", "**/*.astro"]
+  target: project-source
+recommendation: Keep a visible focus indicator. Pair the outline removal with a focus-visible ring, outline, shadow or border, or remove only for pointer focus with :focus:not(:focus-visible).
+references:
+  - https://www.w3.org/WAI/WCAG22/Understanding/focus-visible.html
+  - https://www.w3.org/WAI/WCAG22/Understanding/focus-appearance.html
+version: 1
+status: stable

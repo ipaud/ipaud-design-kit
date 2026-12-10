@@ -1,0 +1,18 @@
+id: DK_TRANSITION_ALL
+title: Transition on all properties
+domain: design
+level: A
+severity:
+  default: LOW
+confidence: High
+related_packs:
+  - frontend/css
+detector: rules/design/dk-transition-all.py
+applies_to:
+  glob: ["**/*.css", "**/*.scss", "**/*.sass", "**/*.less", "**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte", "**/*.astro"]
+  target: project-source
+recommendation: Name the properties that should animate (usually opacity, transform, color), so layout properties and unrelated state changes do not animate by accident.
+references:
+  - https://developer.mozilla.org/en-US/docs/Web/CSS/transition-property
+version: 1
+status: stable

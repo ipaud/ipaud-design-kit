@@ -1,3 +1,18 @@
+---
+schema_version: 1
+id: editorial
+name: Editorial
+best_for: Content-first products
+axes:
+  density: low
+  radius: none
+  depth: flat
+  material: opaque
+  motion: minimal
+  type: editorial
+  color: content-led
+intended_signals: []
+---
 # editorial
 
 Best for: Content-first products.

@@ -1,0 +1,12 @@
+case_id: motion-loop-flagged
+domain: design
+level: B
+rules_under_test: [DK_MOTION_NO_REDUCED_MOTION]
+must_detect:
+  - rule_id: DK_MOTION_NO_REDUCED_MOTION
+    path: fixture/src/glow.css
+    line: 2
+  - rule_id: DK_MOTION_NO_REDUCED_MOTION
+    path: fixture/src/Dot.tsx
+    line: 1
+must_not_detect: []

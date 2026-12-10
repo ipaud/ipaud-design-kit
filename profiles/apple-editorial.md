@@ -1,3 +1,18 @@
+---
+schema_version: 1
+id: apple-editorial
+name: Apple Editorial
+best_for: Consumer product and marketing
+axes:
+  density: low
+  radius: medium
+  depth: low
+  material: opaque
+  motion: subtle
+  type: editorial
+  color: content-led
+intended_signals: []
+---
 # apple-editorial
 
 Best for: Consumer product and marketing.

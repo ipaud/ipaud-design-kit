@@ -1,0 +1,21 @@
+id: DK_MOTION_NO_REDUCED_MOTION
+title: Looping animation with no reduced-motion handling in the scanned code
+domain: design
+level: B
+severity:
+  default: MEDIUM
+confidence: Moderate
+related_packs:
+  - ux/wcag
+  - frontend/css
+detector: rules/design/dk-motion-no-reduced-motion.py
+applies_to:
+  glob: ["**/*.css", "**/*.scss", "**/*.sass", "**/*.less", "**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte", "**/*.astro", "**/*.js", "**/*.ts", "**/*.mjs"]
+  target: project-source
+recommendation: Stop or soften looping motion under prefers-reduced-motion (a media query, motion-safe:/motion-reduce: variants, or a reduced-motion hook), and give auto-playing motion longer than five seconds a pause control.
+references:
+  - https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html
+  - https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions.html
+  - https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion
+version: 1
+status: stable

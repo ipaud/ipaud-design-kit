@@ -1,0 +1,4 @@
+.card {
+  transition: opacity 200ms, transform 200ms;
+  /* transition: all 1s; */
+}

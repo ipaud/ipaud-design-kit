@@ -1,0 +1,4 @@
+schema_version: 1
+name: ipaud-design-kit
+id_prefix: DK_
+akos_rule_contract: 1

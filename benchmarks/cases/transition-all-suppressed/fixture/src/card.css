@@ -1,0 +1,4 @@
+.card {
+  /* akos:allow DK_TRANSITION_ALL: prototype only */
+  transition: all 200ms ease;
+}

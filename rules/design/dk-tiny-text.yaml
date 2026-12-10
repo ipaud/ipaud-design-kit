@@ -1,0 +1,19 @@
+id: DK_TINY_TEXT
+title: Text size below 12px
+domain: design
+level: B
+severity:
+  default: LOW
+confidence: Moderate
+related_packs:
+  - ux/refactoring-ui
+  - ux/wcag
+detector: rules/design/dk-tiny-text.py
+applies_to:
+  glob: ["**/*.css", "**/*.scss", "**/*.sass", "**/*.less", "**/*.html", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte", "**/*.astro"]
+  target: project-source
+recommendation: Use 12px or larger for any text people must read, and set sizes from the type scale in rem so browser zoom and user font settings apply.
+references:
+  - https://www.w3.org/WAI/WCAG22/Understanding/resize-text.html
+version: 1
+status: stable
