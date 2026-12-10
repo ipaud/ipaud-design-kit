@@ -1,6 +1,6 @@
 # Risks and compatibility
 
-| Risk | Impact | Mitigation in 0.3 | Next |
+| Risk | Impact | Mitigation in 0.5 | Next |
 |---|---|---|---|
 | A rule root runs Python with the user's privileges | code execution if pointed at an untrusted root | AKOS loads roots only from an explicit `--rules-root` flag; never from env, config or disk search; out-of-root detectors and duplicate ids fail closed | sign or hash rule roots if the Kit is ever distributed |
 | Level B noise | review fatigue, findings ignored | honest levels and confidence; LOW for polish; real-run fixes (see detector-migration.md); findings framed as "verify" | track dismissed findings per rule across real runs |
@@ -13,6 +13,8 @@
 | Snippets in JSON output | source lines leave the machine if the JSON is shared | AKOS contract requires a snippet (≤200 chars); markdown output prints none, as in v0.2 | `--no-snippets` if needed |
 | Python shim on PATH (seen locally: a plugin shim that refuses `python3`) | AKOS or the Kit cannot start | `AKOS_PYTHON_BIN` for AKOS; run the Kit with a real interpreter | none: environment-specific |
 | No license | the Kit cannot be shared or published | unchanged: local use only | choose a license before any publication |
+| Design Lab is a local web server | another site or process could reach the API or write files | 127.0.0.1 only, Host check against DNS rebinding, per-run token in a custom header for every POST, CSP without inline script, writes only after a preview hash match, inside the project | none planned; do not add a `--host` option |
+| Lab exports overwrite project files | lost edits | diff preview, explicit confirm, SHA-256 of the previewed file required, atomic replace; DESIGN.md keeps everything outside the Lab's markers | none |
 | AKOS 1.20.0 lacks rule roots | akos mode unavailable until the AKOS branch is released | standalone mode is complete for all 12 rules | release AKOS with ADR 0001 after review |
 
 ## Guarantees kept

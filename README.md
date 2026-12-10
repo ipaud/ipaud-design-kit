@@ -1,4 +1,4 @@
-# IPAUD Design Kit v0.4.0
+# IPAUD Design Kit v0.5.0
 Plugin local para Claude Code. Skills originales en inglés (respuestas en el idioma del usuario), ocho perfiles visuales, cuatro agentes de revisión y plantillas. No instala dependencias ni modifica aplicaciones automáticamente.
 
 ## Inicio (Mac/Linux)
@@ -26,7 +26,7 @@ Consulta references/integrations.md. Para Playwright, revisa el repositorio y ej
 `python3 scripts/validate.py` verifica estructura, manifiesto, nombres y plantillas. No sustituye una prueba en Claude Code.
 
 ## Límites
-Incluye escáner textual heurístico (Level A/B); no incluye aún UI Lab ejecutable, escáner AST ni capturador automático. La auditoría es guiada por agentes y herramientas disponibles; las puntuaciones son heurísticas. No se ha publicado en GitHub. Sin licencia de distribución elegida todavía.
+Incluye escáner textual heurístico (Level A/B) y un Design Lab local (Audit Viewer y tokens); no incluye aún escáner AST ni capturador automático. La auditoría es guiada por agentes y herramientas disponibles; las puntuaciones son heurísticas. No se ha publicado en GitHub. Sin licencia de distribución elegida todavía.
 
 ## Escáner estático (v0.4)
 Python 3, sin dependencias ni red. Doce reglas con el contrato de reglas de AKOS (`rules/design/`): `DK_FOCUS_OUTLINE_REMOVED`, `DK_TINY_TEXT`, `DK_MOTION_NO_REDUCED_MOTION`, `DK_FIXED_WIDTH_OVERFLOW`, `DK_TRANSITION_ALL`, `DK_GLASS_NO_FALLBACK`, `DK_GRADIENT_TEXT`, `DK_RADIUS_SCALE_DRIFT`, `DK_SHADOW_SCALE_DRIFT`, `DK_RAW_COLOR`, `DK_GENERIC_COPY`, `DK_IMPORTANT`. Los ficheros minificados o generados se omiten. Cada hallazgo lleva nivel (A/B), severidad, confianza, evidencia y recomendación. Un degradado, una sombra, un radio grande o una transparencia nunca son un hallazgo por sí solos.
@@ -39,3 +39,6 @@ Modo: si encuentra un AKOS compatible (`--akos-home`, `$AKOS_HOME` o `akos` en e
 Documentación: `docs/integration-contract.md`, `docs/detector-migration.md`, `docs/profiles-contract.md`, `docs/gap-matrix.md`, `docs/risks.md`, `docs/adr/`, `ROADMAP.md`.
 
 Pruebas: `python3 -m unittest discover -s tests -v` (con `AKOS_HOME=/ruta/AKOS` compara también el parser con el de AKOS; con `AKOS_REAL_HOME` compara ambos modos) y `python3 scripts/validate.py`. Benchmarks con AKOS: `akos benchmark run --root ./benchmarks --rules-root .`.
+
+## Design Lab (v0.5)
+`python3 lab/server.py <proyecto>` abre una página local (solo 127.0.0.1) con tres vistas: **Audit** (escanea o abre un JSON de `scan.py`, filtra por severidad, regla, confianza y ruta), **History** (revisiones de AKOS en `.akos/reviews/`, solo lectura, compara puntuaciones) y **Tokens** (custom properties globales del proyecto, editables en memoria; exporta `tokens.css` o la sección de tokens de `DESIGN.md` tras ver el diff y confirmar). Sin dependencias, sin red, sin instalaciones. Detalles y modelo de seguridad: `docs/design-lab-architecture.md`.

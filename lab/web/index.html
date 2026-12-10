@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="lab-token" content="__LAB_TOKEN__">
+  <title>IPAUD Design Lab</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="masthead-title">
+      <p class="eyebrow">IPAUD Design Lab</p>
+      <h1 id="project-name">Loading project…</h1>
+      <p class="meta"><span id="project-path"></span> <span class="chip" id="scan-mode"></span> <span id="kit-version"></span></p>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Lab sections">
+      <button role="tab" id="tab-audit" aria-controls="panel-audit" aria-selected="true">Audit</button>
+      <button role="tab" id="tab-history" aria-controls="panel-history" aria-selected="false" tabindex="-1">History</button>
+      <button role="tab" id="tab-tokens" aria-controls="panel-tokens" aria-selected="false" tabindex="-1">Tokens</button>
+    </nav>
+  </header>
+
+  <main id="main">
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+
+    <section id="panel-audit" role="tabpanel" aria-labelledby="tab-audit" class="panel">
+      <aside class="readout" aria-label="Scan summary">
+        <div class="actions">
+          <button class="primary" id="run-scan">Run scan</button>
+          <label class="button">Open scan JSON<input type="file" id="open-json" accept=".json,application/json"></label>
+        </div>
+        <dl class="counts" id="counts">
+          <div class="count sev-CRITICAL"><dt>Critical</dt><dd>–</dd></div>
+          <div class="count sev-HIGH"><dt>High</dt><dd>–</dd></div>
+          <div class="count sev-MEDIUM"><dt>Medium</dt><dd>–</dd></div>
+          <div class="count sev-LOW"><dt>Low</dt><dd>–</dd></div>
+        </dl>
+        <p class="fineprint" id="scan-meta">No scan yet.</p>
+        <p class="fineprint">Static signals, not verdicts. Rendered contrast, layout and focus need a browser check.</p>
+      </aside>
+      <div class="ledger">
+        <form class="filters" id="filters" aria-label="Filter findings">
+          <label>Severity
+            <select id="f-severity"><option value="">Any</option><option>CRITICAL</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select>
+          </label>
+          <label>Rule <select id="f-rule"><option value="">Any</option></select></label>
+          <label>Confidence
+            <select id="f-confidence"><option value="">Any</option><option>Certain</option><option>High</option><option>Moderate</option><option>Low</option></select>
+          </label>
+          <label class="grow">Path contains <input type="search" id="f-path" autocomplete="off"></label>
+        </form>
+        <div id="scan-errors"></div>
+        <ol class="findings" id="findings"></ol>
+        <div class="empty" id="findings-empty">
+          <h2>Nothing scanned yet</h2>
+          <p>Run a scan of this project, or open a JSON file saved with <code>scan.py --format json</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel-history" role="tabpanel" aria-labelledby="tab-history" class="panel" hidden>
+      <div class="history">
+        <div class="table-wrap">
+          <table>
+            <caption>AKOS reviews in <code>.akos/reviews</code>. Tick two to compare scores.</caption>
+            <thead><tr><th scope="col">Compare</th><th scope="col">When</th><th scope="col">Type</th><th scope="col">Decision</th><th scope="col">Profile</th><th scope="col">Report</th></tr></thead>
+            <tbody id="history-rows"></tbody>
+          </table>
+        </div>
+        <div class="empty" id="history-empty" hidden>
+          <h2>No reviews recorded</h2>
+          <p>Run an AKOS review in this project; its last step records it with <code>akos history record</code>.</p>
+        </div>
+        <div id="compare" class="compare" hidden></div>
+        <article id="report" class="report" hidden>
+          <h2 id="report-title"></h2>
+          <pre id="report-body"></pre>
+        </article>
+      </div>
+    </section>
+
+    <section id="panel-tokens" role="tabpanel" aria-labelledby="tab-tokens" class="panel" hidden>
+      <div class="tokens-head">
+        <div class="role-filter" id="role-filter" role="group" aria-label="Show role"></div>
+        <button id="reset-tokens">Reload from project</button>
+      </div>
+      <div class="table-wrap">
+        <table class="tokens">
+          <caption>Global custom properties found in the project's stylesheets. Edits stay in this page until you export.</caption>
+          <thead><tr><th scope="col"><span class="visually-hidden">Preview</span></th><th scope="col">Token</th><th scope="col">Mode</th><th scope="col">Role</th><th scope="col">Value</th><th scope="col">Source</th></tr></thead>
+          <tbody id="token-rows"></tbody>
+        </table>
+      </div>
+      <div class="empty" id="tokens-empty" hidden>
+        <h2>No global tokens found</h2>
+        <p>No custom properties in <code>:root</code>, <code>.dark</code>, <code>[data-theme]</code> or <code>@theme</code>. Add one below to start a set.</p>
+      </div>
+      <form class="add-token" id="add-token">
+        <h2>Add a token</h2>
+        <label>Name <input id="new-name" placeholder="--color-accent" required pattern="--[A-Za-z0-9_\-]{1,100}"></label>
+        <label>Value <input id="new-value" required maxlength="500"></label>
+        <label>Mode <select id="new-mode"><option>light</option><option>dark</option></select></label>
+        <label>Role <select id="new-role"></select></label>
+        <button type="submit">Add</button>
+      </form>
+
+      <section class="export" aria-labelledby="export-title">
+        <h2 id="export-title">Export</h2>
+        <p class="fineprint">Preview first. Writing replaces only the file shown, and only if it has not changed since the preview.</p>
+        <fieldset>
+          <legend>Target</legend>
+          <label class="inline"><input type="radio" name="target" value="css" checked> CSS variables to
+            <input id="css-path" value="tokens.css" aria-label="CSS file path, relative to the project"></label>
+          <label class="inline"><input type="radio" name="target" value="design-md"> Token section of <code>DESIGN.md</code>, design profile
+            <select id="profile"><option value="">keep current</option></select></label>
+        </fieldset>
+        <div class="actions">
+          <button id="preview">Preview</button>
+          <button class="primary" id="write" disabled>Write file</button>
+        </div>
+        <pre class="diff" id="diff" hidden></pre>
+      </section>
+    </section>
+  </main>
+</body>
+</html>
