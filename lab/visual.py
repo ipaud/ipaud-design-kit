@@ -73,7 +73,8 @@ def status(project: Path, playwright_dir: str | None, node: str | None) -> dict:
             "hint": None if ok else INSTALL_HINT if node_bin else "Visual verification pending: Node.js not found."}
 
 
-def validate_job(body: dict) -> dict:
+def check_target(body: dict, max_routes: int = MAX_ROUTES) -> tuple[str, list[str]]:
+    """base_url on the user's own machine and routes that stay on it."""
     base = body.get("base_url")
     parts = urlsplit(base) if isinstance(base, str) else None
     if not parts or parts.scheme not in ("http", "https") or parts.hostname not in LOCAL_HOSTS:
@@ -81,23 +82,31 @@ def validate_job(body: dict) -> dict:
     if parts.username or parts.password:
         raise CaptureError("base_url must not carry credentials")
     routes = body.get("routes")
-    if not isinstance(routes, list) or not 1 <= len(routes) <= MAX_ROUTES:
-        raise CaptureError(f"give 1-{MAX_ROUTES} routes")
+    if not isinstance(routes, list) or not 1 <= len(routes) <= max_routes:
+        raise CaptureError(f"give 1-{max_routes} routes")
     for r in routes:
         # Control characters are stripped by URL parsers: "/\t/evil" becomes "//evil".
         if not isinstance(r, str) or not r.startswith("/") or r.startswith("//") or len(r) > 300 \
                 or "\\" in r or any(ord(c) < 32 or ord(c) == 127 for c in r):
             raise CaptureError(f"route must be a path starting with '/': {str(r)[:40]!r}")
+    return base, list(dict.fromkeys(routes))
+
+
+def is_viewport(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and VIEWPORT_RANGE[0] <= v <= VIEWPORT_RANGE[1]
+
+
+def validate_job(body: dict) -> dict:
+    base, routes = check_target(body)
     viewports = body.get("viewports")
-    if not isinstance(viewports, list) or not 1 <= len(viewports) <= MAX_VIEWPORTS or not all(
-            isinstance(v, int) and not isinstance(v, bool) and VIEWPORT_RANGE[0] <= v <= VIEWPORT_RANGE[1]
-            for v in viewports):
+    if not isinstance(viewports, list) or not 1 <= len(viewports) <= MAX_VIEWPORTS \
+            or not all(is_viewport(v) for v in viewports):
         raise CaptureError(f"viewports: 1-{MAX_VIEWPORTS} widths between {VIEWPORT_RANGE[0]} and {VIEWPORT_RANGE[1]}")
     themes = body.get("themes")
     if not isinstance(themes, list) or not themes or not all(isinstance(t, str) for t in themes) \
             or not set(themes) <= set(THEMES):
         raise CaptureError("themes: light and/or dark")
-    return {"base_url": base, "routes": list(dict.fromkeys(routes)), "viewports": sorted(set(viewports)),
+    return {"base_url": base, "routes": routes, "viewports": sorted(set(viewports)),
             "themes": [t for t in THEMES if t in themes]}
 
 
@@ -109,12 +118,74 @@ def saved_job(project: Path) -> dict | None:
         return None
 
 
-def _run_dirs(project: Path) -> list[Path]:
-    runs = lab_dir(project) / "runs"
-    if runs.is_symlink() or not runs.is_dir():
+def run_dirs(parent: Path) -> list[Path]:
+    """Run folders under parent, newest first; links and stray names skipped."""
+    if parent.is_symlink() or not parent.is_dir():
         return []
-    return sorted((d for d in runs.iterdir() if RUN_ID.fullmatch(d.name) and d.is_dir() and not d.is_symlink()),
+    return sorted((d for d in parent.iterdir() if RUN_ID.fullmatch(d.name) and d.is_dir() and not d.is_symlink()),
                   key=lambda d: d.name, reverse=True)
+
+
+def _run_dirs(project: Path) -> list[Path]:
+    return run_dirs(lab_dir(project) / "runs")
+
+
+def new_run_id() -> str:
+    now = time.time()
+    return f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime(now))}{int(now * 1000) % 1000:03d}Z-{secrets.token_hex(4)}"
+
+
+def write_json(path: Path, data) -> None:
+    """Write a Lab file through a temp file and a rename, so a link, FIFO or
+    device planted in its place is replaced, never followed or blocked on."""
+    if path.is_symlink():
+        raise CaptureError(f"{path.name} is a link; refusing to write through it")
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, indent=2))
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def subdir(project: Path, name: str) -> Path:
+    """.ipaud/lab/<name>, created, never a link."""
+    d = _ensure_lab_dir(project) / name
+    if d.is_symlink():
+        raise CaptureError(f".ipaud/lab/{name} is a link; refusing to write through it")
+    d.mkdir(exist_ok=True)
+    return d
+
+
+def require_playwright(project: Path, playwright_dir: str | None, node: str | None) -> dict:
+    st = status(project, playwright_dir, node)
+    if not st["available"]:
+        raise CaptureError(st["hint"])
+    return st
+
+
+def run_node(project: Path, st: dict, payload: dict) -> tuple[dict | None, str | None]:
+    """Run capture.mjs with a JSON job; (result, None) or (None, error)."""
+    try:
+        proc = subprocess.run([st["node"], str(CAPTURE)], input=json.dumps({**payload, "playwright_from": st["playwright_from"]}),
+                              capture_output=True, text=True, timeout=CAPTURE_TIMEOUT, cwd=str(project))
+        if proc.returncode == 0:
+            result = json.loads(proc.stdout)
+            if isinstance(result, dict):
+                return result, None
+            return None, "capture printed no JSON object"
+        return None, (proc.stderr.strip().splitlines() or ["capture failed"])[-1][:500]
+    except subprocess.TimeoutExpired:
+        return None, f"capture took longer than {CAPTURE_TIMEOUT}s"
+    except ValueError:
+        return None, "capture printed no JSON"
+
+
+def prune(parent: Path, keep: int) -> None:
+    # ponytail: keeps the newest `keep` runs; the baseline is a separate copy.
+    for d in run_dirs(parent)[keep:]:
+        shutil.rmtree(d)
 
 
 def list_runs(project: Path) -> list[dict]:
@@ -168,7 +239,7 @@ def image_path(project: Path, source: str, kind: str, name: str) -> Path | None:
         p = lab_dir(project) / "baseline" / name
     elif kind in ("shots", "diff"):
         d = next((d for d in _run_dirs(project) if d.name == source), None)
-        p = d / kind / name if d else None
+        p = d / kind / name if d and not (d / kind).is_symlink() else None
     else:
         return None
     return p if p and p.is_file() and not p.is_symlink() else None
@@ -176,41 +247,22 @@ def image_path(project: Path, source: str, kind: str, name: str) -> Path | None:
 
 def capture(project: Path, body: dict, playwright_dir: str | None, node: str | None) -> dict:
     job = validate_job(body)
-    st = status(project, playwright_dir, node)
-    if not st["available"]:
-        raise CaptureError(st["hint"])
-    root = _ensure_lab_dir(project)
-    if (root / "runs").is_symlink():
-        raise CaptureError(".ipaud/lab/runs is a link; refusing to write through it")
-    (root / "capture.json").write_text(json.dumps(job, indent=2))
-    now = time.time()
-    run_id = f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime(now))}{int(now * 1000) % 1000:03d}Z-{secrets.token_hex(4)}"
-    out = root / "runs" / run_id
-    out.mkdir(parents=True)
+    st = require_playwright(project, playwright_dir, node)
+    runs = subdir(project, "runs")
+    root = lab_dir(project)
+    write_json(root / "capture.json", job)
+    run_id = new_run_id()
+    out = runs / run_id
+    out.mkdir()
     base = root / "baseline"
-    payload = {**job, "playwright_from": st["playwright_from"], "out_dir": str(out),
-               "baseline_dir": str(base) if (base / "baseline.json").is_file() else None}
-    try:
-        proc = subprocess.run([st["node"], str(CAPTURE)], input=json.dumps(payload), capture_output=True, text=True,
-                              timeout=CAPTURE_TIMEOUT, cwd=str(project))
-        result = json.loads(proc.stdout) if proc.returncode == 0 else None
-        error = None if result is not None else (proc.stderr.strip().splitlines() or ["capture failed"])[-1][:500]
-    except subprocess.TimeoutExpired:
-        result, error = None, f"capture took longer than {CAPTURE_TIMEOUT}s"
-    except ValueError:
-        result, error = None, "capture printed no JSON"
+    result, error = run_node(project, st, {**job, "mode": "capture", "out_dir": str(out),
+                                           "baseline_dir": str(base) if (base / "baseline.json").is_file() else None})
     record = {"job": job, "status": "error" if error else "ok", "error": error, **(result or {})}
-    if result and any(s.get("status") == "error" for s in result.get("shots", [])):
+    if result and any(isinstance(s, dict) and s.get("status") == "error" for s in result.get("shots", [])):
         record["status"] = "partial"
-    (out / "run.json").write_text(json.dumps(record, indent=2))
-    _prune(project)
+    write_json(out / "run.json", record)
+    prune(runs, KEEP_RUNS)
     return {"id": run_id, **record}
-
-
-def _prune(project: Path) -> None:
-    # ponytail: keeps the newest KEEP_RUNS runs; the baseline is a separate copy.
-    for d in _run_dirs(project)[KEEP_RUNS:]:
-        shutil.rmtree(d)
 
 
 def approve(project: Path, run_id: str) -> dict:
@@ -232,7 +284,7 @@ def approve(project: Path, run_id: str) -> dict:
             shutil.copy2(d / "shots" / name, stage / name)
         info = {"run_id": run_id, "approved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "shots": shots, "job": run.get("job")}
-        (stage / "baseline.json").write_text(json.dumps(info, indent=2))
+        write_json(stage / "baseline.json", info)
         old = root / "baseline"
         trash = root / f".old-baseline-{secrets.token_hex(4)}"
         if old.exists():

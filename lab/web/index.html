@@ -21,6 +21,7 @@
       <button role="tab" id="tab-history" aria-controls="panel-history" aria-selected="false" tabindex="-1">History</button>
       <button role="tab" id="tab-tokens" aria-controls="panel-tokens" aria-selected="false" tabindex="-1">Tokens</button>
       <button role="tab" id="tab-visual" aria-controls="panel-visual" aria-selected="false" tabindex="-1">Visual</button>
+      <button role="tab" id="tab-motion" aria-controls="panel-motion" aria-selected="false" tabindex="-1">Motion</button>
     </nav>
   </header>
 
@@ -124,6 +125,18 @@
         </div>
         <pre class="diff" id="diff" hidden></pre>
       </section>
+
+      <section class="comparator" aria-labelledby="compare-title">
+        <h2 id="compare-title">Compare on your pages</h2>
+        <p class="fineprint">Renders the dev server and routes from the Visual tab twice: as they are, and with your edited values added in the browser. No file changes.</p>
+        <div class="compare-controls">
+          <label>Viewport <select id="cmp-viewport"><option>390</option><option>768</option><option selected>1440</option></select></label>
+          <label>Theme <select id="cmp-theme"><option>light</option><option>dark</option></select></label>
+          <button class="primary" id="run-compare">Render before and after</button>
+        </div>
+        <p class="fineprint" id="compare-meta"></p>
+        <ol class="shots" id="compare-shots"></ol>
+      </section>
     </section>
 
     <section id="panel-visual" role="tabpanel" aria-labelledby="tab-visual" class="panel" hidden>
@@ -174,6 +187,44 @@
           <ol class="shots" id="shots"></ol>
         </div>
       </div>
+    </section>
+
+    <section id="panel-motion" role="tabpanel" aria-labelledby="tab-motion" class="panel" hidden>
+      <dl class="motion-summary" id="motion-summary"></dl>
+      <p class="fineprint" id="motion-meta">Reading motion…</p>
+      <div class="motion-grid">
+        <section aria-labelledby="easings-title">
+          <h2 id="easings-title">Easing curves</h2>
+          <p class="fineprint" id="play-note">Play shows a curve at the duration you pick.</p>
+          <label class="play-duration">Duration
+            <select id="play-ms"><option value="200">200ms</option><option value="400" selected>400ms</option><option value="800">800ms</option><option value="1600">1600ms</option></select>
+          </label>
+          <ol class="curves" id="curves"></ol>
+        </section>
+        <section aria-labelledby="durations-title">
+          <h2 id="durations-title">Durations</h2>
+          <p class="fineprint">Distinct values outside reduced-motion rules. Many close values usually mean no motion scale.</p>
+          <ol class="durations" id="durations"></ol>
+        </section>
+      </div>
+      <div class="table-wrap">
+        <table class="motion-table">
+          <caption>Every animation, transition and Tailwind motion class in the project's stylesheets and markup.</caption>
+          <thead><tr><th scope="col">Where</th><th scope="col">Kind</th><th scope="col">Selector or classes</th><th scope="col">Duration</th><th scope="col">Easing</th><th scope="col">Loops</th><th scope="col">Reduced motion</th></tr></thead>
+          <tbody id="motion-rows"></tbody>
+        </table>
+      </div>
+      <div class="empty" id="motion-empty" hidden>
+        <h2>Nothing moves</h2>
+        <p>No animation, transition or Tailwind motion class in the project's stylesheets and markup.</p>
+      </div>
+      <section class="rendered" aria-labelledby="rendered-title">
+        <h2 id="rendered-title">With reduced motion requested</h2>
+        <p class="fineprint">Loads the dev server and routes from the Visual tab twice, without and with reduced motion emulated, and compares each element's computed motion. JavaScript animation that runs on its own timer is not seen.</p>
+        <div class="actions"><button class="primary" id="motion-render">Compare on the dev server</button></div>
+        <p class="fineprint" id="rendered-meta"></p>
+        <div id="rendered"></div>
+      </section>
     </section>
   </main>
 </body>

@@ -1,6 +1,11 @@
-// IPAUD Design Lab capture: screenshots per route x viewport x theme, render
-// checks, and pixel diffs against the approved baseline. Started by
-// lab/visual.py with a JSON job on stdin; prints one JSON result on stdout.
+// IPAUD Design Lab browser runs. Started by lab/*.py with a JSON job on stdin;
+// prints one JSON result on stdout. job.mode:
+// - "capture" (visual.py): screenshots per route x viewport x theme, render
+//   checks, pixel diffs against the approved baseline;
+// - "motion" (motion.py): computed motion per element, without and with
+//   reduced motion emulated;
+// - "compare" (compare.py): each route before and after one constructed
+//   stylesheet of token edits, and the pixel diff between them.
 //
 // Uses the user's own Playwright (resolved from job.playwright_from) and only
 // loads the user's local dev server. Two layers keep traffic local:
@@ -110,6 +115,37 @@ async function focusCheck(page) {
   return { visited, items: [...new Set(missing)].slice(0, SAMPLE), count: missing.length };
 }
 
+// Every element that animates or transitions, with its computed timing.
+function motionInventory({ limit }) {
+  const ms = (v) => Math.max(0, ...v.split(",").map((s) => {
+    const n = parseFloat(s);
+    return Number.isNaN(n) ? 0 : s.trim().endsWith("ms") ? n : n * 1000;
+  }));
+  const out = [];
+  const all = document.querySelectorAll("*");
+  for (let i = 0; i < all.length && out.length < limit; i++) {
+    const el = all[i];
+    const s = getComputedStyle(el);
+    const running = el.getAnimations().filter((a) => a.playState === "running");
+    const animated = s.animationName !== "none";
+    const transMs = ms(s.transitionDuration);
+    if (!animated && !transMs && !running.length) continue;
+    const id = el.id ? `#${el.id}` : "";
+    const cls = [...el.classList].slice(0, 2).map((c) => `.${c}`).join("");
+    out.push({
+      key: `${i}:${el.tagName}`,
+      selector: `${el.tagName.toLowerCase()}${id}${cls}`.slice(0, 120),
+      animation: animated ? { name: s.animationName.slice(0, 80), duration_ms: ms(s.animationDuration),
+        iterations: s.animationIterationCount.slice(0, 40), easing: s.animationTimingFunction.slice(0, 120) } : null,
+      transition: transMs ? { property: s.transitionProperty.slice(0, 120), duration_ms: transMs,
+        easing: s.transitionTimingFunction.slice(0, 120) } : null,
+      running: running.length,
+      loops: running.some((a) => a.effect && a.effect.getTiming().iterations === Infinity),
+    });
+  }
+  return out;
+}
+
 async function motionCheck(page) {
   return page.evaluate(() => document.getAnimations()
     .filter((a) => a.playState === "running" && a.effect && a.effect.getTiming().iterations === Infinity)
@@ -166,9 +202,7 @@ async function diffPng(page, aPath, bPath) {
 
 // --- run --------------------------------------------------------------------
 
-async function main() {
-  const result = { shots: [], checks: [], diffs: [], blocked_requests: 0, browser: "" };
-  mkdirSync(join(job.out_dir, "shots"), { recursive: true });
+async function openBrowser(result) {
   // Playwright proxies loopback too unless it is listed: only these go direct.
   const browser = await chromium.launch({ proxy: { server: DEAD_PROXY, bypass: "localhost,127.0.0.1,[::1]" } });
   result.browser = browser.version();
@@ -187,92 +221,166 @@ async function main() {
       result.blocked_requests++;
       return route.abort();
     });
+    return context;
   };
-  try {
-    for (const theme of job.themes) {
-      for (const width of job.viewports) {
-        const context = await newContext({ viewport: { width, height: 900 }, colorScheme: theme });
-        await guard(context);
-        const page = await context.newPage();
-        for (const route of job.routes) {
-          const name = `${slug(route)}__${width}__${theme}.png`;
-          const shot = { name, route, viewport: width, theme, status: "ok" };
-          try {
-            await page.goto(target(route), { waitUntil: "load", timeout: NAV_TIMEOUT });
-            await page.waitForTimeout(SETTLE_MS);
-            const height = await page.evaluate(() => document.documentElement.scrollHeight);
-            const clip = height > MAX_PAGE_HEIGHT ? { x: 0, y: 0, width, height: MAX_PAGE_HEIGHT } : undefined;
-            if (clip) shot.clipped_at = MAX_PAGE_HEIGHT;
-            await page.screenshot({ path: join(job.out_dir, "shots", name), fullPage: true, clip, animations: "disabled" });
-            const c = await page.evaluate(pageChecks, { tinyPx: TINY_PX, sample: SAMPLE });
-            const base = { route, viewport: width, theme };
-            result.checks.push({ ...base, check: "overflow", rule_id: "DK_FIXED_WIDTH_OVERFLOW",
-              status: c.overflow.scrollWidth > c.overflow.width ? "fail" : "pass",
-              detail: `page ${c.overflow.scrollWidth}px wide in a ${c.overflow.width}px viewport; ${c.overflow.count} elements past the edge`,
-              items: c.overflow.items });
-            if (theme === job.themes[0] && width === Math.min(...job.viewports)) {
-              result.checks.push({ ...base, check: "tiny-text", rule_id: "DK_TINY_TEXT",
-                status: c.tiny.count ? "fail" : "pass", detail: `${c.tiny.count} text elements under ${TINY_PX}px`, items: c.tiny.items });
-            }
-            if (theme === job.themes[0] && width === Math.max(...job.viewports)) {
-              const f = await focusCheck(page);
-              result.checks.push({ ...base, check: "focus-visible", rule_id: "DK_FOCUS_OUTLINE_REMOVED",
-                status: f.count ? "fail" : f.visited ? "pass" : "n/a",
-                detail: `${f.visited} elements reached with Tab; ${f.count} show no visible change on focus`, items: f.items });
-            }
-          } catch (err) {
-            Object.assign(shot, { status: "error", error: String(err.message || err).split("\n")[0] });
-          }
-          result.shots.push(shot);
-        }
-        await context.close();
-      }
-    }
-    // Reduced motion: one pass per route, emulated.
-    const reduce = await newContext({ viewport: { width: Math.max(...job.viewports), height: 900 }, reducedMotion: "reduce" });
-    await guard(reduce);
-    const rpage = await reduce.newPage();
-    for (const route of job.routes) {
-      try {
-        await rpage.goto(target(route), { waitUntil: "load", timeout: NAV_TIMEOUT });
-        await rpage.waitForTimeout(SETTLE_MS);
-        const running = await motionCheck(rpage);
-        result.checks.push({ route, viewport: Math.max(...job.viewports), theme: "reduced-motion", check: "reduced-motion",
-          rule_id: "DK_MOTION_NO_REDUCED_MOTION", status: running.length ? "fail" : "pass",
-          detail: `${running.length} infinite animations still running with reduced motion requested`,
-          items: [...new Set(running)].slice(0, SAMPLE) });
-      } catch (err) {
-        result.checks.push({ route, check: "reduced-motion", rule_id: "DK_MOTION_NO_REDUCED_MOTION", status: "error",
-          detail: String(err.message || err).split("\n")[0], items: [] });
-      }
-    }
-    await reduce.close();
+  return { browser, blocked, open: async (opts) => guard(await newContext(opts)), blank: () => newContext({}) };
+}
 
-    // Diffs against the approved baseline.
-    if (job.baseline_dir) {
-      mkdirSync(join(job.out_dir, "diff"), { recursive: true });
-      const blank = await (await newContext({})).newPage();
-      for (const shot of result.shots) {
-        if (shot.status !== "ok") continue;
-        const before = join(job.baseline_dir, shot.name);
-        if (!existsSync(before)) {
-          result.diffs.push({ name: shot.name, status: "new" });
-          continue;
-        }
+const errorText = (err) => String(err.message || err).split("\n")[0];
+
+async function load(page, route) {
+  await page.goto(target(route), { waitUntil: "load", timeout: NAV_TIMEOUT });
+  await page.waitForTimeout(SETTLE_MS);
+}
+
+// Full-page screenshot, clipped (and marked) past MAX_PAGE_HEIGHT.
+async function shoot(page, path, width, record) {
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  const clip = height > MAX_PAGE_HEIGHT ? { x: 0, y: 0, width, height: MAX_PAGE_HEIGHT } : undefined;
+  if (clip) record.clipped_at = MAX_PAGE_HEIGHT;
+  await page.screenshot({ path, fullPage: true, clip, animations: "disabled" });
+}
+
+async function captureMode(b, result) {
+  mkdirSync(join(job.out_dir, "shots"), { recursive: true });
+  for (const theme of job.themes) {
+    for (const width of job.viewports) {
+      const context = await b.open({ viewport: { width, height: 900 }, colorScheme: theme });
+      const page = await context.newPage();
+      for (const route of job.routes) {
+        const name = `${slug(route)}__${width}__${theme}.png`;
+        const shot = { name, route, viewport: width, theme, status: "ok" };
         try {
-          const d = await diffPng(blank, before, join(job.out_dir, "shots", shot.name));
-          const status = !d.sameSize ? "size-changed" : d.ratio === 0 ? "same" : "changed";
-          if (status !== "same") writeFileSync(join(job.out_dir, "diff", shot.name), Buffer.from(d.png, "base64"));
-          result.diffs.push({ name: shot.name, status, ratio: d.ratio });
+          await load(page, route);
+          await shoot(page, join(job.out_dir, "shots", name), width, shot);
+          const c = await page.evaluate(pageChecks, { tinyPx: TINY_PX, sample: SAMPLE });
+          const base = { route, viewport: width, theme };
+          result.checks.push({ ...base, check: "overflow", rule_id: "DK_FIXED_WIDTH_OVERFLOW",
+            status: c.overflow.scrollWidth > c.overflow.width ? "fail" : "pass",
+            detail: `page ${c.overflow.scrollWidth}px wide in a ${c.overflow.width}px viewport; ${c.overflow.count} elements past the edge`,
+            items: c.overflow.items });
+          if (theme === job.themes[0] && width === Math.min(...job.viewports)) {
+            result.checks.push({ ...base, check: "tiny-text", rule_id: "DK_TINY_TEXT",
+              status: c.tiny.count ? "fail" : "pass", detail: `${c.tiny.count} text elements under ${TINY_PX}px`, items: c.tiny.items });
+          }
+          if (theme === job.themes[0] && width === Math.max(...job.viewports)) {
+            const f = await focusCheck(page);
+            result.checks.push({ ...base, check: "focus-visible", rule_id: "DK_FOCUS_OUTLINE_REMOVED",
+              status: f.count ? "fail" : f.visited ? "pass" : "n/a",
+              detail: `${f.visited} elements reached with Tab; ${f.count} show no visible change on focus`, items: f.items });
+          }
         } catch (err) {
-          result.diffs.push({ name: shot.name, status: "error", error: String(err.message || err).split("\n")[0] });
+          Object.assign(shot, { status: "error", error: errorText(err) });
         }
+        result.shots.push(shot);
+      }
+      await context.close();
+    }
+  }
+  // Reduced motion: one pass per route, emulated.
+  const reduce = await b.open({ viewport: { width: Math.max(...job.viewports), height: 900 }, reducedMotion: "reduce" });
+  const rpage = await reduce.newPage();
+  for (const route of job.routes) {
+    try {
+      await load(rpage, route);
+      const running = await motionCheck(rpage);
+      result.checks.push({ route, viewport: Math.max(...job.viewports), theme: "reduced-motion", check: "reduced-motion",
+        rule_id: "DK_MOTION_NO_REDUCED_MOTION", status: running.length ? "fail" : "pass",
+        detail: `${running.length} infinite animations still running with reduced motion requested`,
+        items: [...new Set(running)].slice(0, SAMPLE) });
+    } catch (err) {
+      result.checks.push({ route, check: "reduced-motion", rule_id: "DK_MOTION_NO_REDUCED_MOTION", status: "error",
+        detail: errorText(err), items: [] });
+    }
+  }
+  await reduce.close();
+
+  // Diffs against the approved baseline.
+  if (job.baseline_dir) {
+    mkdirSync(join(job.out_dir, "diff"), { recursive: true });
+    const blank = await (await b.blank()).newPage();
+    for (const shot of result.shots) {
+      if (shot.status !== "ok") continue;
+      const before = join(job.baseline_dir, shot.name);
+      if (!existsSync(before)) {
+        result.diffs.push({ name: shot.name, status: "new" });
+        continue;
+      }
+      try {
+        const d = await diffPng(blank, before, join(job.out_dir, "shots", shot.name));
+        const status = !d.sameSize ? "size-changed" : d.ratio === 0 ? "same" : "changed";
+        if (status !== "same") writeFileSync(join(job.out_dir, "diff", shot.name), Buffer.from(d.png, "base64"));
+        result.diffs.push({ name: shot.name, status, ratio: d.ratio });
+      } catch (err) {
+        result.diffs.push({ name: shot.name, status: "error", error: errorText(err) });
       }
     }
-  } finally {
-    await browser.close();
   }
-  result.blocked_hosts = [...blocked].sort().slice(0, 20);
+}
+
+async function motionMode(b, result) {
+  const viewport = { width: job.viewport, height: 900 };
+  const normal = await b.open({ viewport, reducedMotion: "no-preference" });
+  const reduce = await b.open({ viewport, reducedMotion: "reduce" });
+  const pages = [await normal.newPage(), await reduce.newPage()];
+  for (const route of job.routes) {
+    const entry = { route, normal: [], reduce: [], error: null };
+    try {
+      for (const [i, page] of pages.entries()) {
+        await load(page, route);
+        entry[i ? "reduce" : "normal"] = await page.evaluate(motionInventory, { limit: job.limit });
+      }
+    } catch (err) {
+      entry.error = errorText(err);
+    }
+    result.routes.push(entry);
+  }
+}
+
+async function compareMode(b, result) {
+  for (const kind of ["a", "b", "diff"]) mkdirSync(join(job.out_dir, kind), { recursive: true });
+  // The page keeps its own CSP: the edits go in as a constructed stylesheet,
+  // which style-src does not govern, so no bypassCSP is needed.
+  const context = await b.open({ viewport: { width: job.viewport, height: 900 }, colorScheme: job.theme });
+  const page = await context.newPage();
+  const blank = await (await b.blank()).newPage();
+  for (const route of job.routes) {
+    const name = `${slug(route)}__${job.viewport}__${job.theme}.png`;
+    const entry = { name, route, status: "ok" };
+    try {
+      await load(page, route);
+      await shoot(page, join(job.out_dir, "a", name), job.viewport, entry);
+      await page.evaluate((css) => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(css);
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      }, job.css);
+      await page.waitForTimeout(SETTLE_MS);
+      await shoot(page, join(job.out_dir, "b", name), job.viewport, entry);
+      const d = await diffPng(blank, join(job.out_dir, "a", name), join(job.out_dir, "b", name));
+      entry.ratio = d.ratio;
+      entry.same_size = d.sameSize;
+      if (d.ratio > 0 || !d.sameSize) writeFileSync(join(job.out_dir, "diff", name), Buffer.from(d.png, "base64"));
+    } catch (err) {
+      Object.assign(entry, { status: "error", error: errorText(err) });
+    }
+    result.pages.push(entry);
+  }
+}
+
+const MODES = { capture: captureMode, motion: motionMode, compare: compareMode };
+
+async function main() {
+  const mode = MODES[job.mode || "capture"];
+  if (!mode) throw new Error(`unknown mode: ${job.mode}`);
+  const result = { shots: [], checks: [], diffs: [], routes: [], pages: [], blocked_requests: 0, browser: "" };
+  const b = await openBrowser(result);
+  try {
+    await mode(b, result);
+  } finally {
+    await b.browser.close();
+  }
+  result.blocked_hosts = [...b.blocked].sort().slice(0, 20);
   process.stdout.write(JSON.stringify(result));
 }
 

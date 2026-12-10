@@ -5,11 +5,13 @@
                           [--playwright-dir DIR] [--node BIN]
 
 Audit Viewer (scan.py JSON, AKOS review history), Tokens Studio (CSS custom
-properties, tokens.css and DESIGN.md exports) and Visual (screenshots of the
-user's local dev server, render checks, diffs against an approved baseline,
-with the user's own Playwright; never installed). Binds 127.0.0.1 only, makes no
-network calls, reads the project, and writes only an export the user previewed
-and confirmed. AKOS stays the engine: the Lab never scores.
+properties, tokens.css and DESIGN.md exports, Style Comparator), Visual
+(screenshots of the user's local dev server, render checks, diffs against an
+approved baseline) and Motion (motion inventory, reduced-motion comparison).
+Browser work uses the user's own Playwright; it is never installed. Binds
+127.0.0.1 only, makes no network calls, reads the project, writes working files
+under .ipaud/lab/ and project files only as an export the user previewed and
+confirmed. AKOS stays the engine: the Lab never scores.
 """
 
 from __future__ import annotations
@@ -30,6 +32,8 @@ LAB = Path(__file__).resolve().parent
 KIT = LAB.parent
 sys.path.insert(0, str(LAB))
 sys.path.insert(0, str(KIT / "scripts"))
+import compare  # noqa: E402
+import motion  # noqa: E402
 import tokens as tk  # noqa: E402
 import visual  # noqa: E402
 from standalone import parse_registry  # noqa: E402
@@ -147,6 +151,12 @@ class Lab:
     def approve(self, run_id: str) -> dict:
         return self._exclusive(visual.approve, self.project, run_id)
 
+    def motion_render(self, body: dict) -> dict:
+        return self._exclusive(motion.render, self.project, body, self.playwright_dir, self.node)
+
+    def compare(self, body: dict) -> dict:
+        return self._exclusive(compare.run, self.project, body, self.playwright_dir, self.node)
+
     def scan(self) -> dict:
         cmd = [sys.executable, str(KIT / "scripts" / "scan.py"), str(self.project),
                "--mode", self.scan_mode, "--format", "json"]
@@ -212,6 +222,11 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, status: int, data) -> None:
         self._send(status, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
+    def _png(self, img: Path | None) -> None:
+        if img is None:
+            return self._json(404, {"error": "no such image"})
+        return self._send(200, img.read_bytes(), "image/png")
+
     def _host_ok(self) -> bool:
         # DNS rebinding: a page on another name that resolves to 127.0.0.1 must
         # not reach the API.
@@ -250,10 +265,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, run) if run else self._json(404, {"error": "no such run"})
             m = re.fullmatch(r"/api/visual/image/([A-Za-z0-9-]{1,40})/(shots|diff)/([A-Za-z0-9_.-]{1,120})", path)
             if m:
-                img = visual.image_path(self.lab.project, *m.groups())
-                if img is None:
-                    return self._json(404, {"error": "no such image"})
-                return self._send(200, img.read_bytes(), "image/png")
+                return self._png(visual.image_path(self.lab.project, *m.groups()))
+            if path == "/api/motion":
+                return self._json(200, {**motion.inventory(self.lab.project),
+                                        "rendered": motion.last_render(self.lab.project)})
+            if path == "/api/compare":
+                return self._json(200, {"latest": compare.latest(self.lab.project)})
+            m = re.fullmatch(r"/api/compare/image/([A-Za-z0-9-]{1,40})/(a|b|diff)/([A-Za-z0-9_.-]{1,120})", path)
+            if m:
+                return self._png(compare.image_path(self.lab.project, *m.groups()))
         except visual.CaptureError as exc:
             return self._json(404, {"error": str(exc)})
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
@@ -295,6 +315,10 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get("confirm") is not True:
                     raise visual.CaptureError("confirm must be true")
                 return self._json(200, self.lab.approve(str(body.get("run_id", ""))))
+            if self.path == "/api/motion/render":
+                return self._json(200, self.lab.motion_render(body))
+            if self.path == "/api/compare":
+                return self._json(200, self.lab.compare(body))
         except visual.CaptureError as exc:
             return self._json(400, {"error": str(exc)})
         except tk.StaleExport as exc:

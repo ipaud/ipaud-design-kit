@@ -40,7 +40,7 @@ async function api(path, body) {
 
 // --- tabs -----------------------------------------------------------------
 
-const TABS = ["audit", "history", "tokens", "visual"];
+const TABS = ["audit", "history", "tokens", "visual", "motion"];
 function showTab(name, focus = false) {
   for (const t of TABS) {
     const on = t === name;
@@ -53,6 +53,7 @@ function showTab(name, focus = false) {
   if (name === "history" && !state.reviews.loaded) loadHistory();
   if (name === "tokens" && !state.original) loadTokens();
   if (name === "visual" && !state.visual) loadVisual();
+  if (name === "motion" && !state.motion) loadMotion();
 }
 for (const t of TABS) $(`tab-${t}`).addEventListener("click", () => showTab(t));
 document.querySelector(".tabs").addEventListener("keydown", (e) => {
@@ -247,6 +248,8 @@ async function loadTokens() {
     state.original = JSON.stringify(tokens);
     renderTokens();
     say(`${tokens.length} tokens from ${files_read} stylesheets.`);
+    api("/api/compare").then((c) => renderComparison(c.latest))
+      .catch((err) => { $("compare-meta").textContent = `Last comparison unavailable: ${err.message}`; });
   } catch (err) {
     say(`Tokens unavailable: ${err.message}`, "error");
   }
@@ -486,6 +489,214 @@ $("approve").addEventListener("click", async () => {
     say(`Approve refused: ${err.message}`, "error");
   }
 });
+
+// --- shared: the dev server and routes set in the Visual tab -------------
+
+async function visualTarget() {
+  if (!state.visual) await loadVisual();
+  const v = state.visual;
+  if (!v || !v.available) throw new Error(v ? v.hint : "Visual tab unavailable");
+  return {
+    base_url: $("cap-base").value.trim(),
+    routes: $("cap-routes").value.split("\n").map((r) => r.trim()).filter(Boolean),
+  };
+}
+
+async function busy(btn, work) {
+  btn.disabled = true;
+  btn.dataset.busy = "true";
+  try {
+    await work();
+  } finally {
+    btn.disabled = false;
+    delete btn.dataset.busy;
+  }
+}
+
+// --- style comparator (tokens tab) ----------------------------------------
+
+function edits() {
+  return state.tokens.filter((t) => t.value !== t.initial).map(({ name, value, mode, role }) => ({ name, value, mode, role }));
+}
+
+function renderComparison(c) {
+  if (!c) return;
+  const job = c.job || {};
+  $("compare-meta").textContent = `${c.status}${c.error ? `: ${c.error}` : ""} · ${job.viewport}px · ${job.theme} · ` +
+    `${(job.tokens || []).map((t) => `${t.name}: ${t.value}`).join("; ")}`;
+  $("compare-shots").replaceChildren(...(c.pages || []).map((p) => {
+    const enc = encodeURIComponent(p.name);
+    const src = (kind) => `/api/compare/image/${c.id}/${kind}/${enc}`;
+    const changed = p.ratio > 0 || p.same_size === false;
+    const label = p.status !== "ok" ? p.error || "failed"
+      : changed ? `${(p.ratio * 100).toFixed(2)}% of pixels change${p.same_size === false ? " (page height changes)" : ""}`
+        : "no visible change on this page";
+    const frames = p.status !== "ok" ? [] : [
+      el("figure", {}, img(src("a"), `${p.route} as it is`), el("figcaption", { text: "as it is" })),
+      el("figure", {}, img(src("b"), `${p.route} with the edits`), el("figcaption", { text: "with the edits" })),
+      changed ? el("figure", {}, img(src("diff"), `Pixels that change on ${p.route}`), el("figcaption", { text: "difference" })) : null,
+    ];
+    return el("li", { class: `shot ${p.status !== "ok" ? "diff-error" : changed ? "diff-changed" : "diff-same"}` },
+      el("h3", {}, el("code", { text: p.route })),
+      el("p", { class: "diff-status", text: label }),
+      el("div", { class: "frames" }, ...frames));
+  }));
+}
+
+$("run-compare").addEventListener("click", () => busy($("run-compare"), async () => {
+  const changed = edits();
+  if (!changed.length) {
+    say("Edit a token value first: the comparison shows your edits against the page as it is.", "error");
+    return;
+  }
+  try {
+    const body = { ...(await visualTarget()), viewport: Number($("cmp-viewport").value), theme: $("cmp-theme").value, tokens: changed };
+    say(`Rendering ${body.routes.length} routes before and after…`);
+    const c = await api("/api/compare", body);
+    renderComparison(c);
+    say(c.status === "ok" ? "Comparison ready." : `Comparison ${c.status}${c.error ? `: ${c.error}` : ""}.`, c.status === "ok" ? "ok" : "error");
+  } catch (err) {
+    say(`Comparison refused: ${err.message}`, "error");
+  }
+}));
+
+// --- motion ---------------------------------------------------------------
+
+const SVG = "http://www.w3.org/2000/svg";
+function svg(tag, attrs = {}) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  return node;
+}
+
+// Unit square, y up; room above and below for overshoot.
+function curvePath(c) {
+  const X = (x) => (x * 100).toFixed(1);
+  const Y = (y) => ((1 - y) * 100).toFixed(1);
+  if (c.type === "bezier") {
+    const [x1, y1, x2, y2] = c.points;
+    return `M0,100 C${X(x1)},${Y(y1)} ${X(x2)},${Y(y2)} 100,0`;
+  }
+  const n = c.count;
+  const jumps = { start: 1, "jump-start": 1, end: 0, "jump-end": 0, "jump-none": -1, "jump-both": 2 }[c.position] ?? 0;
+  const levels = n + (jumps === 2 ? 1 : jumps === -1 ? -1 : 0);
+  const first = jumps === 1 || jumps === 2 ? 1 : 0;
+  let d = "", y = first / levels;
+  for (let i = 0; i < n; i++) {
+    d += `${i ? "L" : "M"}${X(i / n)},${Y(y)} L${X((i + 1) / n)},${Y(y)} `;
+    y = Math.min(1, (first + i + 1) / levels);
+  }
+  return d;
+}
+
+function curveFigure(e) {
+  const box = svg("svg", { viewBox: "-6 -12 112 124", class: "curve", "aria-hidden": "true" });
+  box.append(svg("rect", { x: 0, y: 0, width: 100, height: 100, class: "curve-frame" }));
+  if (e.curve) box.append(svg("path", { d: curvePath(e.curve), class: "curve-line" }));
+  return box;
+}
+
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+function play(track, easing) {
+  const dot = track.firstChild;
+  if (reduceMotion.matches) {
+    say("Your system asks for reduced motion, so curves are drawn, not played.");
+    return;
+  }
+  try {
+    dot.animate([{ transform: "translateX(0)" }, { transform: `translateX(${track.clientWidth - dot.offsetWidth}px)` }],
+      { duration: Number($("play-ms").value), easing, fill: "forwards" });
+  } catch {
+    say(`The browser cannot play "${easing}".`, "error");
+  }
+}
+
+const ms = (n) => (n >= 1000 ? `${+(n / 1000).toFixed(2)}s` : `${+n.toFixed(2)}ms`);
+
+function renderMotion(m) {
+  const s = m.summary;
+  const facts = [["Animations", s.animations], ["Transitions", s.transitions], ["Class lists", s.classes],
+    ["Loops", s.loops], ["Durations", s.durations.length], ["Easings", s.easings.length]];
+  $("motion-summary").replaceChildren(...facts.map(([k, v]) => el("div", { class: "fact" }, el("dt", { text: k }), el("dd", { text: String(v) }))));
+  $("motion-meta").textContent = `${m.files_read} files read${m.truncated ? ", list cut at 2000 items" : ""} · ` +
+    (s.reduced_motion_guard ? `reduced-motion handling found (${s.reduced_motion_rules} ${s.reduced_motion_rules === 1 ? "declaration" : "declarations"} in reduced-motion queries)` : "no reduced-motion handling found in any file");
+  $("curves").replaceChildren(...s.easings.map((e) => {
+    const track = el("span", { class: "track", "aria-hidden": "true" }, el("span", { class: "dot" }));
+    return el("li", { class: "curve-card" }, curveFigure(e),
+      el("p", {}, el("code", { text: e.value }), el("span", { class: "count-of", text: ` ×${e.count}` })),
+      track,
+      el("button", { type: "button", text: "Play", "aria-label": `Play ${e.value}`, onclick: () => play(track, e.value) }));
+  }));
+  const top = Math.max(...s.durations.map((d) => d.ms), 1);
+  $("durations").replaceChildren(...s.durations.map((d) => {
+    const bar = el("span", { class: "bar", "aria-hidden": "true" });
+    bar.style.setProperty("--w", `${Math.max(2, (d.ms / top) * 100)}%`);
+    return el("li", {}, el("span", { class: "dur", text: ms(d.ms) }), bar, el("span", { class: "count-of", text: `×${d.count}` }));
+  }));
+  $("motion-empty").hidden = m.items.length > 0;
+  $("motion-rows").replaceChildren(...m.items.map((i) => el("tr", { class: i.reduced_motion === "block" ? "rm-rule" : "" },
+    el("td", { class: "src", text: `${i.path}:${i.line}` }),
+    el("td", { text: i.kind }),
+    el("td", {}, el("code", { text: i.kind === "class" || i.kind === "keyframes" ? i.value : i.selector }),
+      i.kind === "class" || i.kind === "keyframes" ? null : el("div", { class: "decl", text: `${i.property}: ${i.value}` })),
+    el("td", { text: i.durations_ms.map(ms).join(", ") }),
+    el("td", {}, el("code", { text: i.easings.join(", ") })),
+    el("td", { text: i.infinite ? "infinite" : "" }),
+    el("td", { text: { block: "inside the reduced-motion query", variant: "motion-safe / motion-reduce variant" }[i.reduced_motion] || "" }))));
+  renderRendered(m.rendered);
+}
+
+function motionText(e) {
+  if (!e) return "no motion";
+  const parts = [];
+  if (e.animation) parts.push(`animation ${e.animation.name} ${ms(e.animation.duration_ms)} × ${e.animation.iterations}`);
+  if (e.transition) parts.push(`transition ${e.transition.property} ${ms(e.transition.duration_ms)}`);
+  if (e.running) parts.push(`${e.running} running${e.loops ? ", looping" : ""}`);
+  return parts.join(" · ") || "no motion";
+}
+
+const EFFECTS = { loops: "still loops", unchanged: "unchanged", reduced: "reduced", stops: "stops" };
+function renderRendered(r) {
+  if (!r) return;
+  const job = r.job || {};
+  $("rendered-meta").textContent = `${r.status}${r.error ? `: ${r.error}` : ""} · ${r.at || ""} · ${job.base_url || ""} at ${job.viewport}px · ` +
+    `${r.blocked_requests || 0} external requests blocked. "Unchanged" is fine for colour fades; check the ones that move things.`;
+  $("rendered").replaceChildren(...(r.routes || []).map((p) => {
+    const counts = Object.keys(EFFECTS).map((k) => `${p.elements.filter((e) => e.effect === k).length} ${EFFECTS[k]}`).join(" · ");
+    return el("section", { class: "rendered-route" },
+      el("h3", {}, el("code", { text: p.route })),
+      el("p", { class: "fineprint", text: p.error ? `Failed: ${p.error}` : `${p.elements.length} elements with motion · ${counts}` }),
+      p.elements.length ? el("div", { class: "table-wrap" }, el("table", {},
+        el("thead", {}, el("tr", {}, ...["Element", "Normally", "With reduced motion", "Effect"].map((h) => el("th", { scope: "col", text: h })))),
+        el("tbody", {}, ...p.elements.map((e) => el("tr", { class: `effect-${e.effect}` },
+          el("td", {}, el("code", { text: e.selector || "" })),
+          el("td", { text: motionText(e.normal) }),
+          el("td", { text: motionText(e.reduce) }),
+          el("td", {}, el("span", { class: "result", text: EFFECTS[e.effect] || e.effect }))))))) : null);
+  }));
+}
+
+async function loadMotion() {
+  try {
+    state.motion = await api("/api/motion");
+    renderMotion(state.motion);
+  } catch (err) {
+    $("motion-meta").textContent = "";
+    say(`Motion unavailable: ${err.message}`, "error");
+  }
+}
+
+$("motion-render").addEventListener("click", () => busy($("motion-render"), async () => {
+  try {
+    const body = { ...(await visualTarget()), viewport: 1440 };
+    say(`Loading ${body.routes.length} routes with and without reduced motion…`);
+    const r = await api("/api/motion/render", body);
+    renderRendered(r);
+    say(r.status === "ok" ? "Reduced-motion comparison ready." : `Comparison ${r.status}${r.error ? `: ${r.error}` : ""}.`, r.status === "ok" ? "ok" : "error");
+  } catch (err) {
+    say(`Comparison refused: ${err.message}`, "error");
+  }
+}));
 
 // --- boot -----------------------------------------------------------------
 

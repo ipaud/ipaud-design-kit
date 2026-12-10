@@ -7,6 +7,7 @@ Token: {name: "--x", value: str, mode: "light"|"dark", role: one of ROLES}.
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import os
 import re
@@ -67,12 +68,13 @@ class StaleExport(ExportError):
     """The file changed since the preview the user confirmed."""
 
 
-def value_end(text: str, start: int) -> int:
+def value_end(text: str, start: int, limit: int | None = None) -> int:
     """Index of the `;` or `}` that ends a value starting at `start`, outside
-    quotes and parentheses; -1 when quotes or parentheses never close or a
-    `{` appears at the top level."""
+    quotes and parentheses; -1 when quotes or parentheses never close, a `{`
+    appears at the top level, or no end comes within `limit` characters."""
     depth, quote, i = 0, "", start
-    while i < len(text):
+    stop = len(text) if limit is None else min(len(text), start + limit)
+    while i < stop:
         ch = text[i]
         if quote:
             if ch == "\\":
@@ -106,6 +108,49 @@ def _mask(path: Path) -> str:
     return masked
 
 
+class TextIndex:
+    """Sorted positions of line breaks, braces and @-blocks in one masked
+    stylesheet, so each lookup per declaration is a bisect, not a rescan:
+    a project file cannot make a GET quadratic."""
+
+    def __init__(self, text: str):
+        pos = {c: [m.start() for m in re.finditer(re.escape(c), text)] for c in "\n{};"}
+        self.newlines, self.opens, self.closes, self.semis = pos["\n"], pos["{"], pos["}"], pos[";"]
+        self.text = text
+        self.blocks = _dk_text.at_blocks(text)
+        self._spans: dict[str, tuple[list[int], list[int]]] = {}
+
+    @staticmethod
+    def _last_before(positions: list[int], offset: int) -> int:
+        i = bisect.bisect_left(positions, offset)
+        return positions[i - 1] if i else -1
+
+    def line(self, offset: int) -> int:
+        return bisect.bisect_left(self.newlines, offset) + 1
+
+    def selector(self, offset: int) -> str:
+        """Same answer as _dk_text.block_at(text, offset)[0]."""
+        open_ = self._last_before(self.opens, offset)
+        if open_ < 0:
+            return ""
+        start = max(self._last_before(p, open_) for p in (self.closes, self.semis, self.opens)) + 1
+        return self.text[start:open_].strip()
+
+    def inside(self, offset: int, header: re.Pattern) -> bool:
+        """Is offset inside an @-block whose header matches?"""
+        if header.pattern not in self._spans:
+            merged: list[list[int]] = []
+            for _, a, b in sorted((h, a, b) for h, a, b in self.blocks if header.search(h)):
+                if merged and a <= merged[-1][1]:
+                    merged[-1][1] = max(merged[-1][1], b)
+                else:
+                    merged.append([a, b])
+            self._spans[header.pattern] = ([a for a, _ in merged], [b for _, b in merged])
+        starts, ends = self._spans[header.pattern]
+        i = bisect.bisect_left(starts, offset) - 1
+        return i >= 0 and offset < ends[i]
+
+
 def infer_role(name: str, value: str) -> str:
     n = name.lower()
     for role, pattern in STRONG_NAMES:
@@ -118,15 +163,15 @@ def infer_role(name: str, value: str) -> str:
     return "other"
 
 
-def _scope(masked: str, offset: int) -> str | None:
+def _scope(index: TextIndex, offset: int) -> str | None:
     """'light' or 'dark' when the declaration sets a global token, else None."""
-    selector, _ = _dk_text.block_at(masked, offset)
+    selector = index.selector(offset)
     if selector.startswith("@theme"):
         return "light"
     parts = [p.replace(" ", "") for p in selector.split(",")]
     if not selector or not all(GLOBAL_PART.fullmatch(p) for p in parts):
         return None
-    dark = "dark" in selector.lower() or any(DARK_MEDIA.search(h) for h in _dk_text.enclosing_at_rules(masked, offset))
+    dark = "dark" in selector.lower() or index.inside(offset, DARK_MEDIA)
     return "dark" if dark else "light"
 
 
@@ -137,9 +182,10 @@ def extract(project: Path) -> dict:
     files = collect(project, CSS_GLOBS, {})
     for path in files:
         masked = _mask(path)
+        index = TextIndex(masked)
         for m in DECL_START.finditer(masked):
-            end = value_end(masked, m.end())
-            mode = _scope(masked, m.start()) if end >= 0 else None
+            end = value_end(masked, m.end(), 2 * MAX_VALUE)
+            mode = _scope(index, m.start()) if end >= 0 else None
             if mode is None:
                 continue
             name, value = m.group(1), " ".join(masked[m.end():end].split())
@@ -151,7 +197,7 @@ def extract(project: Path) -> dict:
                 continue
             tokens[key] = {"name": name, "value": value, "mode": mode, "role": infer_role(name, value),
                            "source": {"path": path.relative_to(project).as_posix(),
-                                      "line": _dk_text.line_at(masked, m.start())},
+                                      "line": index.line(m.start())},
                            "conflict": False}
     return {"tokens": list(tokens.values()), "files_read": len(files)}
 

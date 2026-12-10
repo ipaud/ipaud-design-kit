@@ -325,6 +325,39 @@ class LabServer(unittest.TestCase):
         res, data = self.request("GET", "/api/visual")
         self.assertEqual(json.loads(data)["baseline"]["run_id"], run["id"])
 
+    def test_motion_and_compare_through_the_api(self):
+        from test_lab_motion import EDITS, fake_node
+        (self.project / "src" / "anim.css").write_text(".s { animation: r 1s infinite; }\n")
+        res, data = self.request("GET", "/api/motion")
+        m = json.loads(data)
+        self.assertEqual((res.status, m["summary"]["loops"], m["rendered"]), (200, 1, None))
+        job = {"base_url": "http://127.0.0.1:5173", "routes": ["/"], "viewport": 390, "theme": "light", "tokens": EDITS}
+        res, _ = self.request("POST", "/api/compare", job, headers={"X-Lab-Token": "wrong"})
+        self.assertEqual(res.status, 403)
+        self.lab.playwright_dir = str(self.project)  # no node_modules/playwright there yet
+        res, data = self.request("POST", "/api/compare", job)
+        self.assertEqual(res.status, 400)
+        self.assertIn("Visual verification pending", json.loads(data)["error"])
+        self.lab.playwright_dir = None
+        (self.project / "node_modules" / "playwright").mkdir(parents=True)
+        (self.project / "node_modules" / "playwright" / "package.json").write_text("{}")
+        self.lab.node = fake_node(Path(self._tmp.name))
+        res, data = self.request("POST", "/api/compare", job)
+        c = json.loads(data)
+        self.assertEqual((res.status, c["status"]), (200, "ok"))
+        res, _ = self.request("GET", f"/api/compare/image/{c['id']}/b/root__390__light.png")
+        self.assertEqual((res.status, res.getheader("Content-Type")), (200, "image/png"))
+        for path in [f"/api/compare/image/{c['id']}/b/..%2Fcompare.json",
+                     f"/api/compare/image/{c['id']}/shots/root__390__light.png"]:
+            res, _ = self.request("GET", path)
+            self.assertEqual(res.status, 404, path)
+        res, data = self.request("GET", "/api/compare")
+        self.assertEqual(json.loads(data)["latest"]["id"], c["id"])
+        res, data = self.request("POST", "/api/motion/render", {"base_url": "http://127.0.0.1:5173", "routes": ["/"]})
+        self.assertEqual(json.loads(data)["routes"][0]["elements"][0]["effect"], "stops")
+        res, data = self.request("POST", "/api/compare", {**job, "tokens": [{**EDITS[0], "value": "red;}x{"}]})
+        self.assertEqual(res.status, 400)
+
 
 class LabUi(unittest.TestCase):
     def test_lab_ui_passes_the_kits_own_rules(self):

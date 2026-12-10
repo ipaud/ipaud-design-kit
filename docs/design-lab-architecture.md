@@ -1,6 +1,6 @@
 # Design Lab: architecture
 
-A local-only app for working on a project's design system with evidence. 0.5 built the first two phases (Audit Viewer, token model and exporters) and 0.6 the third (capture, render checks, visual regression) in `lab/`; phase 4 is still a plan, and these boundaries keep it from inventing a second engine.
+A local-only app for working on a project's design system with evidence. 0.5 built the first two phases (Audit Viewer, token model and exporters), 0.6 the third (capture, render checks, visual regression) and 0.7 the fourth (Motion Lab, Style Comparator) in `lab/`. Component Lab is still a plan, and these boundaries keep it from inventing a second engine.
 
 ## Principles
 
@@ -40,7 +40,7 @@ design-lab/
 1. Audit Viewer (reads existing JSON; no new capability, proves the shell). **Built in 0.5.**
 2. Token model + CSS variables exporter + DESIGN.md exporter. **Built in 0.5.**
 3. Playwright capture → Visual Regression and Component Lab. **Capture, render checks and Visual Regression built in 0.6; Component Lab not yet** (it needs a way to mount the project's components in isolation, which is framework-specific).
-4. Style Comparator and Motion Lab.
+4. Style Comparator and Motion Lab. **Built in 0.7** (the comparator renders routes, not isolated components, until Component Lab exists).
 
 Playwright is installed only by the user (`npx playwright install` with approval); the Lab detects it and degrades to "visual verification pending" without it.
 
@@ -132,4 +132,57 @@ Screenshots therefore show the page as it renders offline (no web fonts from a C
 
 Screenshot names are a readable slug plus a hash of the route, so `/a/b` and `/a-b` never share a file. Full-page shots taller than 8,000 px are clipped and marked. A diff that cannot be computed is recorded as `error` for that shot, without losing the run. Capture and approve take the same lock.
 
-Not built: perceptual diff (pixel diff with tolerance only), Component Lab, Style Comparator, Motion Lab, Python Playwright.
+Not built in 0.6: perceptual diff (pixel diff with tolerance only), Component Lab, Python Playwright.
+
+## What 0.7 built: Motion and Style Comparator
+
+```
+lab/
+  motion.py    static motion inventory, easing curves, reduced-motion join
+  compare.py   token edits rendered before / after on the user's routes
+  capture.mjs  two more modes: "motion" and "compare"
+```
+
+### Motion tab
+
+Static, no browser needed:
+
+- Every `animation*` / `transition*` declaration, `@keyframes` and Tailwind motion class (`animate-*`, `transition*`, `duration-*`, `ease-*`) with file and line, selector or class list, durations, easings, whether it loops and whether it is reduced-motion handling (inside a `prefers-reduced-motion` query, or a `motion-safe:` / `motion-reduce:` variant). CSS defaults apply to shorthands (no time is 0s, no easing is `ease`); Tailwind defaults to classes (150ms and its default curve for `transition*`, the built-in `animate-*` timings).
+- Summary: counts, distinct durations as a ruler, distinct easings drawn as curves (cubic-bézier and steps; `linear()` with stops is listed, not drawn). A Play button runs a dot along the curve at a chosen duration; with the viewer's own reduced-motion setting on, curves are drawn and never played.
+- Facts, not verdicts: `DK_MOTION_NO_REDUCED_MOTION` and `DK_TRANSITION_ALL` judge. Many close durations or easings usually mean there is no motion scale yet.
+
+Rendered, with the user's Playwright, against the dev server and routes from the Visual tab: each route loads twice, with `reducedMotion: no-preference` and `reduce`. For every element whose computed style animates or transitions (or that has running Web Animations), the two readings are joined by document position:
+
+| Effect | Means |
+|---|---|
+| still loops | an infinite animation runs with reduced motion requested |
+| unchanged | same duration either way (fine for colour fades; check movement) |
+| reduced | shorter, or stops looping |
+| stops | gone or under 10ms (the usual `0.01ms` reset) |
+
+Up to 300 elements per route and mode. Motion driven by a JavaScript timer (`requestAnimationFrame` libraries) has no computed animation and is not seen. The last result is kept in `.ipaud/lab/motion.json`.
+
+### Style Comparator (Tokens tab)
+
+Takes the tokens edited in Tokens Studio, keeps those of the chosen theme, validates them like an export, and builds one rule:
+
+```css
+:root, .dark, [data-theme="dark"] {   /* or the light equivalents */
+  --accent: oklch(80% 0.1 30) !important;
+}
+```
+
+For each route (at most 10) at one viewport: load, screenshot (`a/`), add that rule as a constructed stylesheet (`document.adoptedStyleSheets`), screenshot (`b/`), diff. Constructed sheets are not governed by `style-src`, so the page keeps its own CSP (no `bypassCSP`: both screenshots render as users see the page); the network locks are the same as capture. A value that already ends in `!important` has it removed before the Lab adds its own. Nothing in the project changes. The newest 3 comparisons are kept in `.ipaud/lab/compare/`.
+
+Limits: an edit beats the project's definition on those selectors; a project that sets the same token on a deeper element (`body.dark`, a component) keeps its own value there. Tailwind v3 configs and design profiles carry no token sets, so "two directions" means current versus edited values for now.
+
+| Endpoint | Method | Does |
+|---|---|---|
+| `/api/motion` | GET | static inventory and summary, plus the last rendered comparison |
+| `/api/motion/render` | POST | runs the rendered comparison (`base_url`, `routes`, optional `viewport`) |
+| `/api/compare` | GET / POST | last comparison / run one (`base_url`, `routes`, `viewport`, `theme`, `tokens`) |
+| `/api/compare/image/<id>/(a\|b\|diff)/<name>` | GET | only names the comparator wrote |
+
+Both POSTs share the capture lock, need the Lab token like every POST, and refuse to run (writing nothing) without Playwright. Lab files are written through a helper that refuses a link in place of the file.
+
+Not built: perceptual diff, Component Lab, comparing two design profiles (they have no token sets), Python Playwright.
