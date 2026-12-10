@@ -1,6 +1,6 @@
 # Design Lab: architecture
 
-A local-only app for working on a project's design system with evidence. 0.5 builds the first two phases (Audit Viewer, token model and exporters) in `lab/`; the rest is still a plan, and these boundaries keep later phases from inventing a second engine.
+A local-only app for working on a project's design system with evidence. 0.5 built the first two phases (Audit Viewer, token model and exporters) and 0.6 the third (capture, render checks, visual regression) in `lab/`; phase 4 is still a plan, and these boundaries keep it from inventing a second engine.
 
 ## Principles
 
@@ -39,7 +39,7 @@ design-lab/
 
 1. Audit Viewer (reads existing JSON; no new capability, proves the shell). **Built in 0.5.**
 2. Token model + CSS variables exporter + DESIGN.md exporter. **Built in 0.5.**
-3. Playwright capture → Visual Regression and Component Lab.
+3. Playwright capture → Visual Regression and Component Lab. **Capture, render checks and Visual Regression built in 0.6; Component Lab not yet** (it needs a way to mount the project's components in isolation, which is framework-specific).
 4. Style Comparator and Motion Lab.
 
 Playwright is installed only by the user (`npx playwright install` with approval); the Lab detects it and degrades to "visual verification pending" without it.
@@ -91,3 +91,45 @@ Run: `python3 lab/server.py <project> [--port N] [--scan-mode auto|akos|standalo
 Not hardened for shared machines: any local user or process can fetch the page and read the per-run token. Run it on your own machine only.
 
 The Lab's own UI is scanned by the Kit's rules in the test suite and must stay clean.
+
+## What 0.6 built: Visual
+
+```
+lab/
+  visual.py     job validation, Playwright detection, runs, baseline, image paths
+  capture.mjs   runs under the user's Node with the user's Playwright
+```
+
+Flow: the user starts their dev server, enters its URL and routes in the Visual tab, and captures. The run holds full-page screenshots per route × viewport (390 / 768 / 1440 by default) × theme (`colorScheme` emulation), with animations frozen for stable pixels. Approving a run copies its screenshots to the baseline; later captures are diffed against it (per-pixel, channel tolerance 24 for antialiasing; the diff image shows changed pixels in red over a faded copy). A run records status `ok`, `partial` (some routes failed) or `error` (capture did not run), never silently clean.
+
+### Render checks
+
+Rendered evidence for the static rules. A pass is not an accessibility audit.
+
+| Check | For rule | How |
+|---|---|---|
+| overflow | `DK_FIXED_WIDTH_OVERFLOW` | page wider than the viewport; elements past the edge that are not inside a scroller |
+| tiny-text | `DK_TINY_TEXT` | text elements under 12px, at the smallest viewport |
+| focus-visible | `DK_FOCUS_OUTLINE_REMOVED` | Tab through up to 25 elements; flag those whose outline, shadow, border, background, colour and underline do not change between focused and blurred |
+| reduced-motion | `DK_MOTION_NO_REDUCED_MOTION` | with `reducedMotion: reduce` emulated, infinite animations still running |
+
+### Where files go
+
+`<project>/.ipaud/lab/`: `capture.json` (the last job), `runs/<UTC ms>-<id>/` (`shots/`, `diff/`, `run.json`), `baseline/` (`baseline.json` + PNGs). `.ipaud/.gitignore` ignores everything inside, so nothing is committed by accident. The newest 10 runs are kept; the baseline is a separate copy. A symlinked `.ipaud`, `.ipaud/lab` or `runs` is refused.
+
+### Playwright
+
+Found where Node would resolve it (the project or a parent folder, for monorepos) or given with `--playwright-dir`; Node from PATH or `--node`. Without either, the tab shows "visual verification pending" and the two commands to add Playwright to the project. The Lab never installs anything.
+
+### Network
+
+`base_url` must be `http(s)` on `localhost`, `127.0.0.1` or `[::1]`, without credentials; routes are paths without control characters, and each resolved URL must keep the base origin. Two layers keep the browser on the machine:
+
+1. Chromium sends every connection except `localhost`, `127.0.0.1` and `[::1]` to a proxy on a closed port, so it fails at the network layer: redirects to another host, WebSockets, workers and IP literals included. Service workers are blocked.
+2. Request and WebSocket interception abort what the page asks for on other hosts and count it in the run (`blocked_requests`, `blocked_hosts`).
+
+Screenshots therefore show the page as it renders offline (no web fonts from a CDN, no analytics). That is intended: stable pixels and no data leaving the machine. A test serves a page that redirects, opens a WebSocket and fetches to the machine's own LAN address, and asserts that nothing arrives; it fails without layer 1.
+
+Screenshot names are a readable slug plus a hash of the route, so `/a/b` and `/a-b` never share a file. Full-page shots taller than 8,000 px are clipped and marked. A diff that cannot be computed is recorded as `error` for that shot, without losing the run. Capture and approve take the same lock.
+
+Not built: perceptual diff (pixel diff with tolerance only), Component Lab, Style Comparator, Motion Lab, Python Playwright.

@@ -1,0 +1,260 @@
+import json
+import os
+import stat
+import sys
+import tempfile
+import textwrap
+import threading
+import unittest
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from helpers import KIT
+
+sys.path.insert(0, str(KIT / "lab"))
+import visual  # noqa: E402
+
+JOB = {"base_url": "http://localhost:3000", "routes": ["/", "/about"], "viewports": [1440, 390], "themes": ["dark", "light"]}
+PNG = b"\x89PNG\r\n\x1a\nfake"
+
+
+def fake_node(tmp: Path) -> str:
+    """Stands in for `node capture.mjs`: reads the job, writes one screenshot
+    per route x viewport x theme, prints a result like the real script."""
+    script = tmp / "fake-node"
+    script.write_text(textwrap.dedent(f"""\
+        #!{sys.executable}
+        import json, sys, pathlib
+        job = json.load(sys.stdin)
+        out = pathlib.Path(job["out_dir"]) / "shots"
+        out.mkdir(parents=True)
+        shots = []
+        for t in job["themes"]:
+            for w in job["viewports"]:
+                for r in job["routes"]:
+                    name = (r.strip("/").replace("/", "-") or "root") + f"__{{w}}__{{t}}.png"
+                    (out / name).write_bytes({PNG!r})
+                    shots.append({{"name": name, "route": r, "viewport": w, "theme": t, "status": "ok"}})
+        diffs = [{{"name": s["name"], "status": "same", "ratio": 0}} for s in shots] if job["baseline_dir"] else []
+        print(json.dumps({{"shots": shots, "checks": [{{"check": "overflow", "status": "fail"}}], "diffs": diffs,
+                          "blocked_requests": 0}}))
+        """))
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    return str(script)
+
+
+class Validation(unittest.TestCase):
+    def test_job_is_normalized(self):
+        job = visual.validate_job({**JOB, "routes": ["/", "/", "/about"]})
+        self.assertEqual(job, {**JOB, "routes": ["/", "/about"], "viewports": [390, 1440], "themes": ["light", "dark"]})
+
+    def test_only_the_users_local_server(self):
+        for url in ["https://example.com", "http://10.0.0.2:3000", "file:///etc/passwd", "http://user:pw@localhost:3000",
+                    "javascript:alert(1)", None]:
+            with self.subTest(url=url), self.assertRaises(visual.CaptureError):
+                visual.validate_job({**JOB, "base_url": url})
+        self.assertEqual(visual.validate_job({**JOB, "base_url": "http://[::1]:5173"})["base_url"], "http://[::1]:5173")
+
+    def test_bad_routes_viewports_themes(self):
+        bad = [{"routes": ["//evil.example/x"]}, {"routes": ["/\t/evil.example/x"]}, {"routes": ["/\x7f"]},
+               {"themes": [["light"]]}, {"routes": ["about"]}, {"routes": []}, {"routes": ["/" + "a" * 400]},
+               {"routes": ["/\\x"]}, {"viewports": [100]}, {"viewports": [True]}, {"viewports": list(range(400, 1200, 100))},
+               {"themes": ["sepia"]}, {"themes": []}]
+        for patch in bad:
+            with self.subTest(patch=patch), self.assertRaises(visual.CaptureError):
+                visual.validate_job({**JOB, **patch})
+
+
+class Runs(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.project = self.tmp / "app"
+        self.project.mkdir()
+        (self.tmp / "node_modules" / "playwright").mkdir(parents=True)
+        (self.tmp / "node_modules" / "playwright" / "package.json").write_text("{}")
+        self.node = fake_node(self.tmp)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_playwright_is_found_like_node_resolves_it_or_reported_missing(self):
+        self.assertEqual(visual.find_playwright(self.project), self.tmp.resolve())  # parent folder, as in a monorepo
+        st = visual.status(self.project, str(self.project), self.node)
+        self.assertFalse(st["available"])
+        self.assertIn("never installs", st["hint"])
+
+    def test_capture_approve_and_compare(self):
+        first = visual.capture(self.project, JOB, None, self.node)
+        self.assertEqual((first["status"], len(first["shots"]), first["diffs"]), ("ok", 8, []))
+        self.assertEqual((self.project / ".ipaud" / ".gitignore").read_text().splitlines()[-1], "*")
+        self.assertEqual(visual.saved_job(self.project)["routes"], ["/", "/about"])
+        info = visual.approve(self.project, first["id"])
+        self.assertEqual(len(info["shots"]), 8)
+        self.assertEqual(visual.baseline(self.project)["run_id"], first["id"])
+        second = visual.capture(self.project, JOB, None, self.node)
+        self.assertEqual({d["status"] for d in second["diffs"]}, {"same"})
+        self.assertEqual([r["id"] for r in visual.list_runs(self.project)], [second["id"], first["id"]])
+        visual.approve(self.project, second["id"])
+        leftovers = [p.name for p in visual.lab_dir(self.project).iterdir() if p.name.startswith(".")]
+        self.assertEqual(leftovers, [])
+
+    def test_image_paths_are_only_names_the_lab_wrote(self):
+        run = visual.capture(self.project, JOB, None, self.node)
+        visual.approve(self.project, run["id"])
+        self.assertIsNotNone(visual.image_path(self.project, run["id"], "shots", "root__390__light.png"))
+        self.assertIsNotNone(visual.image_path(self.project, "baseline", "shots", "about__1440__dark.png"))
+        for args in [(run["id"], "shots", "../run.json"), (run["id"], "shots", "x.png"), ("baseline", "diff", "root__390__light.png"),
+                     ("nope", "shots", "root__390__light.png"), (run["id"], "run.json", "root__390__light.png")]:
+            with self.subTest(args=args):
+                self.assertIsNone(visual.image_path(self.project, *args))
+
+    def test_failed_capture_is_recorded_not_hidden(self):
+        broken = self.tmp / "broken-node"
+        broken.write_text(f"#!{sys.executable}\nimport sys\nsys.stderr.write('boom: no browser')\nsys.exit(1)\n")
+        broken.chmod(0o755)
+        run = visual.capture(self.project, JOB, None, str(broken))
+        self.assertEqual((run["status"], run["error"]), ("error", "boom: no browser"))
+        with self.assertRaises(visual.CaptureError):
+            visual.approve(self.project, run["id"])
+
+    def test_old_runs_are_pruned_and_links_refused(self):
+        ids = [visual.capture(self.project, {**JOB, "routes": ["/"], "viewports": [390], "themes": ["light"]}, None,
+                              self.node)["id"] for _ in range(visual.KEEP_RUNS + 2)]
+        self.assertEqual([r["id"] for r in visual.list_runs(self.project)], ids[::-1][:visual.KEEP_RUNS])
+        other = self.tmp / "elsewhere"
+        other.mkdir()
+        os.symlink(other, self.tmp / "app2")
+        p2 = self.tmp / "p2"
+        (p2 / ".ipaud").mkdir(parents=True)
+        os.symlink(other, p2 / ".ipaud" / "lab")
+        with self.assertRaises(visual.CaptureError):
+            visual.capture(p2, JOB, str(self.tmp), self.node)
+
+
+PLAYWRIGHT = os.environ.get("IPAUD_TEST_PLAYWRIGHT_DIR")
+
+
+def _lan_ip():
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))  # no packet is sent for UDP connect
+            ip = s.getsockname()[0]
+        except OSError:
+            return None
+    return None if ip.startswith("127.") else ip
+SITE = """<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>
+.btn:focus{outline:none} .spin{width:9px;height:9px;animation:r 1s infinite} @keyframes r{to{opacity:0}}
+.wide{width:900px;height:4px} .tiny{font-size:10px}</style>
+<link rel="stylesheet" href="https://fonts.example.invalid/x.css"></head>
+<body><h1>%s</h1><button class="btn">Buy</button><div class="spin"></div><div class="wide"></div><p class="tiny">x</p></body></html>"""
+
+
+@unittest.skipUnless(PLAYWRIGHT, "set IPAUD_TEST_PLAYWRIGHT_DIR to a folder with node_modules/playwright")
+class RealCapture(unittest.TestCase):
+    def test_checks_find_planted_defects_and_diff_sees_a_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site, project = Path(tmp) / "site", Path(tmp) / "app"
+            site.mkdir()
+            project.mkdir()
+            (site / "index.html").write_text(SITE % "One")
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(site)))
+            SimpleHTTPRequestHandler.log_message = lambda *a: None
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                job = {"base_url": f"http://127.0.0.1:{srv.server_address[1]}", "routes": ["/"],
+                       "viewports": [390, 1440], "themes": ["light"]}
+                first = visual.capture(project, job, PLAYWRIGHT, None)
+                self.assertEqual(first["status"], "ok", first.get("error"))
+                failed = {c["check"] for c in first["checks"] if c["status"] == "fail"}
+                self.assertEqual(failed, {"overflow", "tiny-text", "focus-visible", "reduced-motion"})
+                self.assertGreater(first["blocked_requests"], 0)
+                visual.approve(project, first["id"])
+                same = visual.capture(project, job, PLAYWRIGHT, None)
+                self.assertEqual({d["status"] for d in same["diffs"]}, {"same"})
+                (site / "index.html").write_text(SITE % "Two, longer heading")
+                changed = visual.capture(project, job, PLAYWRIGHT, None)
+                self.assertEqual({d["status"] for d in changed["diffs"]}, {"changed"})
+                names = [d["name"] for d in changed["diffs"]]
+                self.assertIsNotNone(visual.image_path(project, changed["id"], "diff", names[0]))
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_similar_routes_get_distinct_screenshots(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site, project = Path(tmp) / "site", Path(tmp) / "app"
+            (site / "a" / "b").mkdir(parents=True)
+            (site / "a-b").mkdir()
+            project.mkdir()
+            (site / "a" / "b" / "index.html").write_text("<h1>one</h1>")
+            (site / "a-b" / "index.html").write_text("<h1>two</h1>")
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(site)))
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                run = visual.capture(project, {"base_url": f"http://127.0.0.1:{srv.server_address[1]}",
+                                               "routes": ["/a/b/", "/a-b/"], "viewports": [390], "themes": ["light"]},
+                                     PLAYWRIGHT, None)
+                names = [s["name"] for s in run["shots"]]
+                self.assertEqual(len(set(names)), 2, names)
+                self.assertTrue(all(visual.SHOT_NAME.fullmatch(n) for n in names))
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_redirects_websockets_and_fetches_never_leave_the_machine(self):
+        ip = _lan_ip()
+        if ip is None:
+            self.skipTest("no non-loopback address to play the external host")
+        hits = []
+
+        class External(SimpleHTTPRequestHandler):
+            def do_GET(self):
+                hits.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        ext = ThreadingHTTPServer(("0.0.0.0", 0), External)
+        out = f"http://{ip}:{ext.server_address[1]}"
+
+        class Local(SimpleHTTPRequestHandler):
+            def do_GET(self):
+                if self.path.startswith("/go"):
+                    self.send_response(302)
+                    self.send_header("Location", f"{out}/redirected")
+                    self.end_headers()
+                    return
+                body = (f'<h1>x</h1><script>try{{new WebSocket("{out.replace("http", "ws")}/ws")}}catch(e){{}}'
+                        f'fetch("{out}/fetch").catch(()=>{{}})</script><img src="{out}/img.png">').encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        local = ThreadingHTTPServer(("127.0.0.1", 0), Local)
+        for srv in (ext, local):
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                run = visual.capture(Path(tmp), {"base_url": f"http://127.0.0.1:{local.server_address[1]}",
+                                                 "routes": ["/", "/go"], "viewports": [390], "themes": ["light"]},
+                                     PLAYWRIGHT, None)
+            self.assertNotEqual(run["status"], "error", run.get("error"))
+            self.assertEqual(hits, [])
+            self.assertGreater(run["blocked_requests"], 0)
+        finally:
+            for srv in (ext, local):
+                srv.shutdown()
+                srv.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -292,6 +292,39 @@ class LabServer(unittest.TestCase):
         res, _ = self.request("POST", "/api/export/preview", {"target": "css", "path": "a\u0000.css", "tokens": toks})
         self.assertEqual(res.status, 400)
 
+    def test_visual_without_playwright_is_pending_and_capture_refused(self):
+        self.lab.playwright_dir = str(self.project)  # no node_modules/playwright there
+        res, data = self.request("GET", "/api/visual")
+        v = json.loads(data)
+        self.assertFalse(v["available"])
+        self.assertIn("Visual verification pending", v["hint"])
+        job = {"base_url": "http://localhost:3000", "routes": ["/"], "viewports": [390], "themes": ["light"]}
+        res, data = self.request("POST", "/api/visual/capture", job)
+        self.assertEqual(res.status, 400)
+        self.assertFalse((self.project / ".ipaud").exists())  # nothing written when it cannot run
+
+    def test_visual_capture_through_the_api(self):
+        from test_lab_visual import fake_node
+        (self.project / "node_modules" / "playwright").mkdir(parents=True)
+        (self.project / "node_modules" / "playwright" / "package.json").write_text("{}")
+        self.lab.node = fake_node(Path(self._tmp.name))
+        job = {"base_url": "http://127.0.0.1:5173", "routes": ["/"], "viewports": [390], "themes": ["light"]}
+        res, data = self.request("POST", "/api/visual/capture", job)
+        run = json.loads(data)
+        self.assertEqual((res.status, run["status"]), (200, "ok"))
+        res, data = self.request("GET", f"/api/visual/image/{run['id']}/shots/root__390__light.png")
+        self.assertEqual((res.status, res.getheader("Content-Type")), (200, "image/png"))
+        for path in [f"/api/visual/image/{run['id']}/shots/..%2Frun.json", f"/api/visual/image/{run['id']}/run.json/x",
+                     "/api/visual/runs/../../etc"]:
+            res, _ = self.request("GET", path)
+            self.assertEqual(res.status, 404, path)
+        res, _ = self.request("POST", "/api/visual/approve", {"run_id": run["id"]})
+        self.assertEqual(res.status, 400)  # confirm missing
+        res, data = self.request("POST", "/api/visual/approve", {"run_id": run["id"], "confirm": True})
+        self.assertEqual(json.loads(data)["run_id"], run["id"])
+        res, data = self.request("GET", "/api/visual")
+        self.assertEqual(json.loads(data)["baseline"]["run_id"], run["id"])
+
 
 class LabUi(unittest.TestCase):
     def test_lab_ui_passes_the_kits_own_rules(self):

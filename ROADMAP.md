@@ -2,10 +2,11 @@
 
 Last reviewed: 2026-12-10.
 
-## Now (0.5.0, local branch `feat/akos-bridge`)
+## Now (0.6.0, local branch `feat/akos-bridge`)
 
 - AKOS bridge and standalone runner; all 12 v0.2 rules ported to the AKOS contract; 35 benchmark cases; design profiles contract.
 - Design Lab phases 1-2: Audit Viewer (scan JSON, AKOS review history) and Tokens Studio with `tokens.css` / `DESIGN.md` exports (`lab/`).
+- Design Lab phase 3: capture with the user's own Playwright, render checks for four floor rules, visual regression against an approved baseline.
 - Waiting on: review, then release of the AKOS branch `feat/external-rule-roots` (akos mode needs it).
 
 ## Next
@@ -17,7 +18,8 @@ Last reviewed: 2026-12-10.
 ## Later
 
 - Playwright capture (user-installed): rendered focus, contrast over glass, reduced-motion emulation. This is where the Level B rules get their Level A confirmations.
-- Design Lab phase 3 (Playwright capture, visual regression, Component Lab) and phase 4 (Style Comparator, Motion Lab).
+- Design Lab phase 4: Style Comparator and Motion Lab; Component Lab (framework-specific mounting).
+- Feed render-check results into the review as confirmations of the matching Level B findings.
 - Token export: a selector option for projects that switch themes with `[data-theme]` or the media query only; Tailwind v3 config themes.
 
 ## Won't do now

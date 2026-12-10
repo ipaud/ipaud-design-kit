@@ -1,6 +1,6 @@
 # Capability inventory (2026-12-10)
 
-Checked against the actual repositories: AKOS 1.20.0 (`main`, plus branch `feat/external-rule-roots`) and Design Kit 0.2.0 → 0.5.0 (branch `feat/akos-bridge`).
+Checked against the actual repositories: AKOS 1.20.0 (`main`, plus branch `feat/external-rule-roots`) and Design Kit 0.2.0 → 0.6.0 (branch `feat/akos-bridge`).
 
 ## AKOS
 
@@ -24,7 +24,7 @@ Not in AKOS: rendered-page checks, screenshots, visual regression, design tokens
 
 ## Design Kit
 
-| Area | 0.2.0 | 0.5.0 |
+| Area | 0.2.0 | 0.6.0 |
 |---|---|---|
 | Packaging | Claude Code plugin, no install script, no git, no license | same; git repo; still no license |
 | Skills | 11 (`init, audit, ux-audit, deslop, redesign, design-system, visual-qa, apple, motion, review, scan`), all user-invoked | `scan, audit, review, deslop, visual-qa` updated for akos/standalone modes |
@@ -32,7 +32,7 @@ Not in AKOS: rendered-page checks, screenshots, visual regression, design tokens
 | Profiles | 8 prose files | + v1 frontmatter contract (axes, `intended_signals`) |
 | Detectors | 12 regex rules, P1–P3, no confidence or evidence, 2 tests | 12 AKOS-contract rules (0.4) with level, confidence, evidence, recommendation |
 | Runner | one scanner | AKOS when compatible, else standalone subset; same JSON and exit codes |
-| Tests / benchmarks | 2 tests, no corpus | 85 tests, 35 benchmark cases in AKOS format (5 from real shapes) |
+| Tests / benchmarks | 2 tests, no corpus | 98 tests (3 need Playwright), 35 benchmark cases in AKOS format (5 from real shapes) |
 | Scoring | weighted rubric (manual) | rubric is standalone-only; AKOS scoring in akos mode |
 | Templates | DESIGN.md, CLAUDE.md, AUDIT.md | DESIGN.md gets `design_profile:` frontmatter |
-| Browser / Lab | prose only (Playwright optional, manual install) | Design Lab phases 1-2 in `lab/` (0.5): Audit Viewer, AKOS history, Tokens Studio, exports; Playwright still manual and unused |
+| Browser / Lab | prose only (Playwright optional, manual install) | Design Lab in `lab/`: Audit Viewer, AKOS history, Tokens Studio, exports (0.5); capture, render checks and visual regression with the user's own Playwright (0.6) |

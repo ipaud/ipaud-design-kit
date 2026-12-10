@@ -40,7 +40,7 @@ async function api(path, body) {
 
 // --- tabs -----------------------------------------------------------------
 
-const TABS = ["audit", "history", "tokens"];
+const TABS = ["audit", "history", "tokens", "visual"];
 function showTab(name, focus = false) {
   for (const t of TABS) {
     const on = t === name;
@@ -52,6 +52,7 @@ function showTab(name, focus = false) {
   say("");
   if (name === "history" && !state.reviews.loaded) loadHistory();
   if (name === "tokens" && !state.original) loadTokens();
+  if (name === "visual" && !state.visual) loadVisual();
 }
 for (const t of TABS) $(`tab-${t}`).addEventListener("click", () => showTab(t));
 document.querySelector(".tabs").addEventListener("keydown", (e) => {
@@ -358,6 +359,133 @@ $("write").addEventListener("click", async () => {
 for (const input of document.querySelectorAll('input[name="target"], #css-path, #profile')) {
   input.addEventListener("change", () => { state.preview = null; $("write").disabled = true; });
 }
+
+// --- visual ---------------------------------------------------------------
+
+async function loadVisual(selectId) {
+  try {
+    const v = await api("/api/visual");
+    state.visual = v;
+    $("visual-pending").hidden = v.available;
+    $("visual-hint").textContent = v.hint || "";
+    $("capture").disabled = !v.available;
+    $("pw-info").textContent = v.available ? `Playwright from ${v.playwright_from} · node ${v.node}` : "";
+    if (v.job && !state.jobShown) {
+      state.jobShown = true;
+      $("cap-base").value = v.job.base_url;
+      $("cap-routes").value = v.job.routes.join("\n");
+      for (const b of document.querySelectorAll('input[name="vp"]')) b.checked = v.job.viewports.includes(Number(b.value));
+      for (const b of document.querySelectorAll('input[name="theme"]')) b.checked = v.job.themes.includes(b.value);
+    }
+    $("baseline-info").textContent = v.baseline
+      ? `Baseline: run ${v.baseline.run_id}, approved ${v.baseline.approved_at}, ${v.baseline.shots.length} screenshots.`
+      : "No baseline approved yet: the first approved run becomes the reference.";
+    $("runs-empty").hidden = v.runs.length > 0;
+    $("run-select").replaceChildren(...v.runs.map((r) => el("option", { value: r.id,
+      text: `${r.id} · ${r.status}${r.status === "corrupt" ? "" : ` · ${r.shots} shots · ${r.failed_checks} failed checks · ${r.changed} changed`}` })));
+    if (v.runs.length) {
+      $("run-select").value = selectId || v.runs[0].id;
+      showRun($("run-select").value);
+    } else {
+      $("run-detail").hidden = true;
+      $("approve").disabled = true;
+    }
+  } catch (err) {
+    say(`Visual unavailable: ${err.message}`, "error");
+  }
+}
+
+async function showRun(id) {
+  try {
+    const run = await api(`/api/visual/runs/${encodeURIComponent(id)}`);
+    state.run = run;
+    $("run-detail").hidden = false;
+    $("approve").disabled = !(run.shots || []).some((s) => s.status === "ok");
+    const job = run.job || {};
+    $("run-meta").textContent = `${run.status}${run.error ? `: ${run.error}` : ""} · ${job.base_url || ""} · ` +
+      `${(run.shots || []).length} screenshots · browser ${run.browser || "?"} · ` +
+      `${run.blocked_requests || 0} external requests blocked${(run.blocked_hosts || []).length ? ` (${run.blocked_hosts.join(", ")})` : ""}`;
+    const order = ["fail", "error", "n/a", "pass"];
+    const checks = [...(run.checks || [])].sort((x, y) => order.indexOf(x.status) - order.indexOf(y.status));
+    $("check-rows").replaceChildren(...checks.map((c) => el("tr", { class: `check-${c.status}` },
+      el("td", {}, el("code", { text: c.check }), el("span", { class: "rule-ref", text: ` ${c.rule_id}` })),
+      el("td", {}, el("code", { text: c.route || "" })),
+      el("td", { text: [c.viewport, c.theme].filter(Boolean).join(" · ") }),
+      el("td", {}, el("span", { class: "result", text: c.status })),
+      el("td", {}, el("span", { text: c.detail || "" }),
+        (c.items || []).length ? el("ul", { class: "items" }, ...c.items.map((i) => el("li", {}, el("code", { text: i })))) : null))));
+    renderShots();
+  } catch (err) {
+    say(`Could not open run ${id}: ${err.message}`, "error");
+  }
+}
+
+function img(src, alt) {
+  return el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src, alt, loading: "lazy" }));
+}
+
+function renderShots() {
+  const run = state.run;
+  if (!run) return;
+  const diffs = Object.fromEntries((run.diffs || []).map((d) => [d.name, d]));
+  const changedOnly = $("changed-only").checked;
+  const base = state.visual && state.visual.baseline;
+  const shots = (run.shots || []).filter((s) => !changedOnly || ["changed", "size-changed", "new"].includes((diffs[s.name] || {}).status));
+  $("shots").replaceChildren(...shots.map((s) => {
+    const d = diffs[s.name] || { status: base ? "not compared" : "no baseline" };
+    const enc = encodeURIComponent(s.name);
+    const label = d.ratio !== undefined ? `${d.status} · ${(d.ratio * 100).toFixed(2)}% of pixels` : d.status;
+    const frames = s.status !== "ok" ? [el("p", { class: "shot-error", text: s.error || "capture failed" })] : [
+      el("figure", {}, img(`/api/visual/image/${run.id}/shots/${enc}`, `${s.route} at ${s.viewport}px, ${s.theme}`), el("figcaption", { text: "this run" })),
+      base && base.shots.includes(s.name) ? el("figure", {}, img(`/api/visual/image/baseline/shots/${enc}`, `Baseline of ${s.route}`), el("figcaption", { text: "baseline" })) : null,
+      ["changed", "size-changed"].includes(d.status) ? el("figure", {}, img(`/api/visual/image/${run.id}/diff/${enc}`, `Changed pixels in ${s.route}`), el("figcaption", { text: "difference" })) : null,
+    ];
+    return el("li", { class: `shot diff-${d.status.replace(/\s+/g, "-")}` },
+      el("h3", {}, el("code", { text: s.route }), el("span", { text: ` ${s.viewport}px · ${s.theme}` })),
+      el("p", { class: "diff-status", text: label }),
+      el("div", { class: "frames" }, ...frames));
+  }));
+}
+
+$("run-select").addEventListener("change", (e) => showRun(e.target.value));
+$("changed-only").addEventListener("change", renderShots);
+
+$("capture-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const body = {
+    base_url: $("cap-base").value.trim(),
+    routes: $("cap-routes").value.split("\n").map((r) => r.trim()).filter(Boolean),
+    viewports: [...document.querySelectorAll('input[name="vp"]:checked')].map((b) => Number(b.value)),
+    themes: [...document.querySelectorAll('input[name="theme"]:checked')].map((b) => b.value),
+  };
+  const btn = $("capture");
+  btn.disabled = true;
+  btn.dataset.busy = "true";
+  say(`Capturing ${body.routes.length * body.viewports.length * body.themes.length} screenshots…`);
+  try {
+    const r = await api("/api/visual/capture", body);
+    say(r.status === "ok" ? `Captured run ${r.id}.` : `Run ${r.id}: ${r.status}${r.error ? ` (${r.error})` : ""}.`, r.status === "ok" ? "ok" : "error");
+    await loadVisual(r.id);
+  } catch (err) {
+    say(`Capture refused: ${err.message}`, "error");
+  } finally {
+    btn.disabled = !(state.visual && state.visual.available);
+    delete btn.dataset.busy;
+  }
+});
+
+$("approve").addEventListener("click", async () => {
+  const run = state.run;
+  const n = (run.shots || []).filter((s) => s.status === "ok").length;
+  if (!window.confirm(`Replace the baseline with run ${run.id} (${n} screenshots)? Later captures will be compared with it.`)) return;
+  try {
+    const b = await api("/api/visual/approve", { run_id: run.id, confirm: true });
+    say(`Baseline is now run ${b.run_id}.`, "ok");
+    await loadVisual(run.id);
+  } catch (err) {
+    say(`Approve refused: ${err.message}`, "error");
+  }
+});
 
 // --- boot -----------------------------------------------------------------
 

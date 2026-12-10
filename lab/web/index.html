@@ -20,6 +20,7 @@
       <button role="tab" id="tab-audit" aria-controls="panel-audit" aria-selected="true">Audit</button>
       <button role="tab" id="tab-history" aria-controls="panel-history" aria-selected="false" tabindex="-1">History</button>
       <button role="tab" id="tab-tokens" aria-controls="panel-tokens" aria-selected="false" tabindex="-1">Tokens</button>
+      <button role="tab" id="tab-visual" aria-controls="panel-visual" aria-selected="false" tabindex="-1">Visual</button>
     </nav>
   </header>
 
@@ -123,6 +124,56 @@
         </div>
         <pre class="diff" id="diff" hidden></pre>
       </section>
+    </section>
+
+    <section id="panel-visual" role="tabpanel" aria-labelledby="tab-visual" class="panel" hidden>
+      <div class="alert pending" id="visual-pending" hidden>
+        <strong>Visual verification pending.</strong>
+        <p id="visual-hint"></p>
+      </div>
+      <form class="capture" id="capture-form">
+        <h2>Capture</h2>
+        <p class="fineprint" id="pw-info"></p>
+        <label>Dev server <input id="cap-base" type="url" value="http://localhost:3000" required></label>
+        <label>Routes, one per line <textarea id="cap-routes" rows="3" required>/</textarea></label>
+        <fieldset>
+          <legend>Viewports</legend>
+          <label class="inline"><input type="checkbox" name="vp" value="390" checked> 390</label>
+          <label class="inline"><input type="checkbox" name="vp" value="768" checked> 768</label>
+          <label class="inline"><input type="checkbox" name="vp" value="1440" checked> 1440</label>
+        </fieldset>
+        <fieldset>
+          <legend>Themes</legend>
+          <label class="inline"><input type="checkbox" name="theme" value="light" checked> light</label>
+          <label class="inline"><input type="checkbox" name="theme" value="dark"> dark</label>
+        </fieldset>
+        <div class="actions"><button class="primary" id="capture" type="submit">Capture</button></div>
+        <p class="fineprint">Loads only your local server; requests to other hosts are blocked and counted. Files go to <code>.ipaud/lab/</code>, which ignores itself in git.</p>
+      </form>
+
+      <div class="runs">
+        <div class="runs-head">
+          <label>Run <select id="run-select"></select></label>
+          <label class="inline"><input type="checkbox" id="changed-only"> changed only</label>
+          <button id="approve" disabled>Approve as baseline</button>
+        </div>
+        <p class="fineprint" id="baseline-info">No baseline approved yet.</p>
+        <div class="empty" id="runs-empty">
+          <h2>No captures yet</h2>
+          <p>Start your dev server, list the routes to watch, and capture. Approve a run to make it the baseline; later captures are compared with it.</p>
+        </div>
+        <div id="run-detail" hidden>
+          <p class="fineprint" id="run-meta"></p>
+          <div class="table-wrap">
+            <table>
+              <caption>Render checks: rendered evidence for the static rules. A pass here is not a full accessibility audit.</caption>
+              <thead><tr><th scope="col">Check</th><th scope="col">Route</th><th scope="col">Where</th><th scope="col">Result</th><th scope="col">Detail</th></tr></thead>
+              <tbody id="check-rows"></tbody>
+            </table>
+          </div>
+          <ol class="shots" id="shots"></ol>
+        </div>
+      </div>
     </section>
   </main>
 </body>

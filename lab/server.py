@@ -2,9 +2,12 @@
 """IPAUD Design Lab: a local page for a project's design evidence.
 
     python3 lab/server.py <project> [--port N] [--scan-mode auto|akos|standalone] [--akos-home DIR]
+                          [--playwright-dir DIR] [--node BIN]
 
-Audit Viewer (scan.py JSON, AKOS review history) and Tokens Studio (CSS custom
-properties, tokens.css and DESIGN.md exports). Binds 127.0.0.1 only, makes no
+Audit Viewer (scan.py JSON, AKOS review history), Tokens Studio (CSS custom
+properties, tokens.css and DESIGN.md exports) and Visual (screenshots of the
+user's local dev server, render checks, diffs against an approved baseline,
+with the user's own Playwright; never installed). Binds 127.0.0.1 only, makes no
 network calls, reads the project, and writes only an export the user previewed
 and confirmed. AKOS stays the engine: the Lab never scores.
 """
@@ -28,6 +31,7 @@ KIT = LAB.parent
 sys.path.insert(0, str(LAB))
 sys.path.insert(0, str(KIT / "scripts"))
 import tokens as tk  # noqa: E402
+import visual  # noqa: E402
 from standalone import parse_registry  # noqa: E402
 
 STATIC = {"/app.js": ("app.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
@@ -112,12 +116,36 @@ def read_review(project: Path, review_id: str) -> dict | None:
 # --- server -------------------------------------------------------------------
 
 class Lab:
-    def __init__(self, project: Path, scan_mode: str = "auto", akos_home: str | None = None):
+    def __init__(self, project: Path, scan_mode: str = "auto", akos_home: str | None = None,
+                 playwright_dir: str | None = None, node: str | None = None):
         self.project = project.resolve()
         self.scan_mode = scan_mode
         self.akos_home = akos_home
+        self.playwright_dir = playwright_dir
+        self.node = node
         self.token = secrets.token_urlsafe(32)
         self.scan_lock = threading.Lock()
+        self.capture_lock = threading.Lock()
+
+    def visual(self) -> dict:
+        return {**visual.status(self.project, self.playwright_dir, self.node),
+                "job": visual.saved_job(self.project), "runs": visual.list_runs(self.project),
+                "baseline": visual.baseline(self.project)}
+
+    def _exclusive(self, fn, *args):
+        # Capture and approve both write .ipaud/lab: one at a time.
+        if not self.capture_lock.acquire(blocking=False):
+            raise visual.CaptureError("a capture or approval is already running")
+        try:
+            return fn(*args)
+        finally:
+            self.capture_lock.release()
+
+    def capture(self, body: dict) -> dict:
+        return self._exclusive(visual.capture, self.project, body, self.playwright_dir, self.node)
+
+    def approve(self, run_id: str) -> dict:
+        return self._exclusive(visual.approve, self.project, run_id)
 
     def scan(self) -> dict:
         cmd = [sys.executable, str(KIT / "scripts" / "scan.py"), str(self.project),
@@ -214,7 +242,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, review) if review else self._json(404, {"error": "no such review"})
             if path == "/api/tokens":
                 return self._json(200, tk.extract(self.lab.project))
-        except (OSError, ValueError) as exc:
+            if path == "/api/visual":
+                return self._json(200, self.lab.visual())
+            m = re.fullmatch(r"/api/visual/runs/([A-Za-z0-9-]{1,40})", path)
+            if m:
+                run = visual.read_run(self.lab.project, m.group(1))
+                return self._json(200, run) if run else self._json(404, {"error": "no such run"})
+            m = re.fullmatch(r"/api/visual/image/([A-Za-z0-9-]{1,40})/(shots|diff)/([A-Za-z0-9_.-]{1,120})", path)
+            if m:
+                img = visual.image_path(self.lab.project, *m.groups())
+                if img is None:
+                    return self._json(404, {"error": "no such image"})
+                return self._send(200, img.read_bytes(), "image/png")
+        except visual.CaptureError as exc:
+            return self._json(404, {"error": str(exc)})
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
             return self._json(500, {"error": str(exc)})
         return self._json(404, {"error": "not found"})
 
@@ -247,13 +289,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, self.lab.export(body, write=False))
             if self.path == "/api/export":
                 return self._json(200, self.lab.export(body, write=True))
+            if self.path == "/api/visual/capture":
+                return self._json(200, self.lab.capture(body))
+            if self.path == "/api/visual/approve":
+                if body.get("confirm") is not True:
+                    raise visual.CaptureError("confirm must be true")
+                return self._json(200, self.lab.approve(str(body.get("run_id", ""))))
+        except visual.CaptureError as exc:
+            return self._json(400, {"error": str(exc)})
         except tk.StaleExport as exc:
             return self._json(409, {"error": str(exc)})
         except tk.ExportError as exc:
             return self._json(400, {"error": str(exc)})
         except subprocess.TimeoutExpired:
             return self._json(504, {"error": f"scan took longer than {SCAN_TIMEOUT}s"})
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
             return self._json(500, {"error": str(exc)})
         return self._json(404, {"error": "not found"})
 
@@ -271,10 +321,12 @@ def main(argv=None) -> int:
     ap.add_argument("--port", type=int, default=0, help="default: a free port")
     ap.add_argument("--scan-mode", choices=["auto", "akos", "standalone"], default="auto")
     ap.add_argument("--akos-home")
+    ap.add_argument("--playwright-dir", help="folder whose node_modules has playwright (default: the project or a parent)")
+    ap.add_argument("--node", help="Node.js binary for capture (default: node on PATH)")
     a = ap.parse_args(argv)
     if not a.project.is_dir():
         ap.error(f"not a directory: {a.project}")
-    server = make_server(Lab(a.project, a.scan_mode, a.akos_home), a.port)
+    server = make_server(Lab(a.project, a.scan_mode, a.akos_home, a.playwright_dir, a.node), a.port)
     print(f"IPAUD Design Lab: http://127.0.0.1:{server.server_address[1]}/  (Ctrl+C to stop)", flush=True)
     try:
         server.serve_forever()
