@@ -147,7 +147,9 @@ function rendering(f) {
 
 function renderedNote(r) {
   if (!r) return null;
-  const matched = r.matched_by.map((m) => `${m.token} (${m.check} on ${m.route} at ${m.viewport}px)`).join(", ");
+  const matched = r.matched_by.map((m) => m.story
+    ? `story ${m.story} (${m.check} at ${m.viewport}px, ${m.via})`
+    : `${m.token} (${m.check} on ${m.route} at ${m.viewport}px)`).join(", ");
   return el("p", { class: `rendered-note rendered-${r.status}` },
     el("strong", { text: RENDERED[r.status] || r.status }),
     el("span", { text: ` · ${matched ? `matched by ${matched}` : r.reason || ""}${r.stale ? " · file changed after the capture" : ""}` }));
@@ -179,11 +181,14 @@ $("attach-evidence").addEventListener("click", async () => {
     const ev = await api("/api/evidence", { scan: { mode: state.scan.mode, status: state.scan.status, findings: state.scan.findings } });
     state.evidence = { ...ev, byKey: new Map(ev.findings.map((x) => [evidenceKey(x.rule_id, x.path, x.line), x])) };
     const src = ev.sources;
-    $("evidence-meta").textContent = src.visual_run || src.motion_at
-      ? `Visual run ${src.visual_run || "none"} (${src.visual_status || "–"}) of ${src.base_url || "?"} · motion comparison ${src.motion_at || "none"}. ` +
-        "Matched means a failing element shares an id or class with the finding's code: a lead, not proof. " +
+    $("evidence-meta").textContent = src.visual_run || src.motion_at || src.story_run
+      ? [src.visual_run && `Page run ${src.visual_run} (${src.visual_status || "–"}) of ${src.base_url || "?"}`,
+         src.story_run && `story run ${src.story_run} (${src.story_status || "–"}) of ${src.storybook_url || "?"}`,
+         src.motion_at && `motion comparison ${src.motion_at}`].filter(Boolean).join(" · ") + ". " +
+        "Matched means a failing element shares an id or class with the finding's code, or a failing story renders " +
+        "the finding's component (same file name): a lead, not proof. " +
         "Run files are local and unsigned, as trustworthy as the project folder. Saved to .ipaud/lab/evidence.json."
-      : "No Visual run or Motion comparison yet: capture in the Visual tab first. Saved to .ipaud/lab/evidence.json.";
+      : "No Visual run, story run or Motion comparison yet: capture in the Visual tab first. Saved to .ipaud/lab/evidence.json.";
     $("evidence-counts").replaceChildren(...Object.entries(ev.counts).map(([k, n]) =>
       el("div", { class: `rendered-${k}` }, el("dt", { text: RENDERED[k] }), el("dd", n ? { text: String(n) } : { text: "0", "data-zero": "" }))));
     renderFindings();

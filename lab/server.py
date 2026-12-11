@@ -168,10 +168,10 @@ class Lab:
         return self._exclusive(compare.run, self.project, body, self.playwright_dir, self.node)
 
     def evidence(self, body: dict) -> dict:
-        run_id = body.get("run_id")
-        if run_id is not None and not isinstance(run_id, str):
-            raise evidence.EvidenceError("run_id must be a string")
-        return self._exclusive(evidence.attach, self.project, body.get("scan"), run_id)
+        run_id, story_run_id = body.get("run_id"), body.get("story_run_id")
+        if not all(r is None or isinstance(r, str) for r in (run_id, story_run_id)):
+            raise evidence.EvidenceError("run_id and story_run_id must be strings")
+        return self._exclusive(evidence.attach, self.project, body.get("scan"), run_id, True, story_run_id)
 
     def scan(self) -> dict:
         cmd = [sys.executable, str(KIT / "scripts" / "scan.py"), str(self.project),

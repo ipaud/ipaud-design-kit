@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -55,6 +56,11 @@ def _read_capped(res, deadline: float) -> bytes:
     return b"".join(chunks)
 
 
+def _import_path(value: object) -> str:
+    """The story file as Storybook names it (./src/Button.stories.tsx); '' if odd."""
+    return value if isinstance(value, str) and len(value) <= 300 and value.isprintable() else ""
+
+
 def _get_json(url: str):
     """Parsed JSON, or None when the server answers 404 (try the next index)."""
     try:
@@ -89,7 +95,8 @@ def parse_index(data) -> tuple[list[dict], bool]:
             continue
         if len(out) == MAX_STORIES:
             return out, True
-        out.append({"id": sid, "title": _text(e.get("title")), "name": _text(e.get("name"))})
+        out.append({"id": sid, "title": _text(e.get("title")), "name": _text(e.get("name")),
+                    "import_path": _import_path(e.get("importPath"))})
     return out, False
 
 
@@ -116,11 +123,46 @@ def capture(project: Path, body: dict, playwright_dir: str | None, node: str | N
     job = job_body(body)
     # The index check fails fast on a base that is not Storybook (each shot would
     # otherwise wait the full navigation timeout) and on ids it does not have.
-    known = {s["id"] for s in stories(body)["stories"]}
+    known = {s["id"]: s for s in stories(body)["stories"]}
     missing = [i for i in body["stories"] if i not in known]
     if missing:
         raise CaptureError(f"not in the story index: {', '.join(missing[:5])}")
-    return visual.capture(project, job, playwright_dir, node, space=SPACE, storybook=True)
+    # Kept in run.json so rendered evidence can tie each story to its component's files.
+    meta = {"stories": {i: {k: known[i][k] for k in ("title", "name", "import_path")} for i in body["stories"]}}
+    return visual.capture(project, job, playwright_dir, node, space=SPACE, storybook=True, run_meta=meta)
+
+
+NAME_FILLERS = {"index", "styles", "style", "stories", "story", "module"}
+# Folder names that say nothing about which component a file belongs to.
+GENERIC_DIRS = {"", "..", "src", "source", "components", "component", "ui", "app", "lib", "pages", "views",
+                "shared", "common", "styles", "stories"}
+MAX_PATH = 300
+
+
+def component_name(path: str) -> str:
+    """Button for src/Button.tsx, Button.module.css, Button.stories.tsx and
+    Button/index.tsx; lowercased, dashes and underscores dropped; '' when the
+    name would be a generic folder (src/index.ts) or the path is odd."""
+    if not isinstance(path, str) or len(path) > MAX_PATH:
+        return ""
+    parts = [p for p in unicodedata.normalize("NFC", path).replace("\\", "/").split("/") if p not in ("", ".")]
+    if not parts:
+        return ""
+    stem = parts[-1].split(".")[0]
+    if stem.lower() in NAME_FILLERS:
+        stem = parts[-2] if len(parts) > 1 else ""
+    name = re.sub(r"[-_\s]", "", stem).lower()
+    return "" if name in GENERIC_DIRS or name in NAME_FILLERS else name
+
+
+def story_component(meta: object) -> str:
+    """Component a story renders: its story file's name, else its title's last part."""
+    if not isinstance(meta, dict):
+        return ""
+    path = meta.get("import_path")
+    title = meta.get("title")
+    name = component_name(path) if isinstance(path, str) and path else ""
+    return name or (component_name(title.rsplit("/", 1)[-1]) if isinstance(title, str) and len(title) <= MAX_PATH else "")
 
 
 def saved_stories(job: dict | None) -> list[str]:

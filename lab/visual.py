@@ -276,7 +276,7 @@ def image_path(project: Path, source: str, kind: str, name: str, space: str = ""
 
 
 def capture(project: Path, body: dict, playwright_dir: str | None, node: str | None,
-            space: str = "", storybook: bool = False) -> dict:
+            space: str = "", storybook: bool = False, run_meta: dict | None = None) -> dict:
     job = validate_job(body)
     st = require_playwright(project, playwright_dir, node)
     root = _ensure_space(project, space)
@@ -291,7 +291,7 @@ def capture(project: Path, body: dict, playwright_dir: str | None, node: str | N
     base = root / "baseline"
     result, error = run_node(project, st, {**job, "mode": "capture", "out_dir": str(out), "storybook": storybook,
                                            "baseline_dir": str(base) if (base / "baseline.json").is_file() else None})
-    record = {"job": job, "status": "error" if error else "ok", "error": error, **(result or {})}
+    record = {"job": job, "status": "error" if error else "ok", "error": error, **(result or {}), **(run_meta or {})}
     if result and any(isinstance(s, dict) and s.get("status") == "error" for s in result.get("shots", [])):
         record["status"] = "partial"
     write_json(out / "run.json", record)

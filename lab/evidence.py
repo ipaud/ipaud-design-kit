@@ -4,12 +4,14 @@
     python3 lab/evidence.py <project> --scan scan.json [--run RUN_ID] [--no-write]
 
 Joins a scan (scan.py --format json, standalone or akos mode) with the render
-checks of a Visual run and the last Motion comparison. Each finding of a rule
-with a render check gets one status:
+checks of a Visual run of pages, a Visual run of Storybook stories and the last
+Motion comparison. Each finding of a rule with a render check gets one status:
 
-  matched         the check failed and a failing element's id or class appears
-                  in the finding's source (matched_by names it; a name match,
-                  not proof that this line caused it)
+  matched         the check failed and either a failing element's id or class
+                  appears in the finding's source, or the failing story renders
+                  the finding's component (Button.tsx and Button.stories.tsx).
+                  matched_by names the tie: a name match, not proof that this
+                  line caused it
   reproduced      the check failed on the tested routes; no failing element
                   could be tied to this finding
   not_reproduced  the check passed on every tested route and viewport; the
@@ -34,6 +36,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import components  # noqa: E402
 import motion  # noqa: E402
 import visual  # noqa: E402
 
@@ -73,7 +76,8 @@ STATUSES = ("matched", "reproduced", "not_reproduced", "untested")
 WORD = re.compile(r"[\w-]+(?:\[[^\]\s]{0,100}\])?")
 PROVENANCE = "unsigned local files under .ipaud/lab/: as trustworthy as the project folder"
 NOTE = ("Rendered evidence for static findings. It never changes severity, level or scores. "
-        "'matched' ties a failing element to the finding by id or class name, a heuristic: read matched_by. "
+        "'matched' ties a failing element (by id or class name) or a failing story (by component file name) "
+        "to the finding, a heuristic: read matched_by. "
         "'not_reproduced' means the tested routes did not show it, not that the finding is wrong.")
 # Names too common to tie an element to one finding.
 GENERIC = {"flex", "grid", "block", "inline", "inline-block", "inline-flex", "hidden", "relative", "absolute", "fixed",
@@ -174,19 +178,41 @@ class Sources:
         return "\n".join(parts), mtime, rel
 
 
-def _checks(run: dict | None, motion_rec: dict | None) -> dict[str, list[dict]]:
-    """Rendered checks per rule; motion comparison counts as a reduced-motion check."""
-    by_rule: dict[str, list[dict]] = {r: [] for r in RENDER_CHECKS}
-    checks = (run or {}).get("checks")
+def _viewport(v) -> int | None:
+    return v if type(v) is int and 0 < v <= 10_000 else None
+
+
+def _run_checks(by_rule: dict[str, list[dict]], run: dict | None, stories: bool) -> None:
+    if not isinstance(run, dict):
+        return
+    checks = run.get("checks")
+    meta = run.get("stories") if stories and isinstance(run.get("stories"), dict) else {}
+    names: dict[str, str] = {}  # one component name per story, however many checks it has
     for c in (checks if isinstance(checks, list) else [])[:MAX_CHECKS]:
         if not isinstance(c, dict) or not isinstance(c.get("rule_id"), str) or c["rule_id"] not in by_rule \
                 or c.get("status") not in ("fail", "pass"):
             continue
         targets = c.get("targets") if isinstance(c.get("targets"), list) else []
-        by_rule[c["rule_id"]].append({"source": f"visual run {run.get('id')}", "check": _text(c.get("check")),
-                                      "route": _text(c.get("route")), "viewport": c.get("viewport"),
-                                      "theme": _text(c.get("theme")), "status": c["status"],
-                                      "targets": targets[:MAX_TARGETS]})
+        item = {"source": f"{'story' if stories else 'visual'} run {_text(run.get('id'))}", "check": _text(c.get("check")),
+                "route": _text(c.get("route")), "viewport": _viewport(c.get("viewport")), "theme": _text(c.get("theme")),
+                "status": c["status"], "targets": targets[:MAX_TARGETS]}
+        if stories:
+            m = components.ROUTE.fullmatch(c.get("route")) if isinstance(c.get("route"), str) else None
+            if not m:
+                continue
+            sid = m.group(1)
+            if sid not in names:
+                names[sid] = components.story_component(meta.get(sid))
+            item.update(route=f"story {sid}", story=sid, component=names[sid])
+        by_rule[c["rule_id"]].append(item)
+
+
+def _checks(run: dict | None, motion_rec: dict | None, story_run: dict | None = None) -> dict[str, list[dict]]:
+    """Rendered checks per rule (pages, then stories); the motion comparison counts
+    as a reduced-motion check."""
+    by_rule: dict[str, list[dict]] = {r: [] for r in RENDER_CHECKS}
+    _run_checks(by_rule, run, stories=False)
+    _run_checks(by_rule, story_run, stories=True)
     routes = (motion_rec or {}).get("routes")
     job = (motion_rec or {}).get("job")
     for page in (routes if isinstance(routes, list) else [])[:MAX_CHECKS]:
@@ -195,7 +221,7 @@ def _checks(run: dict | None, motion_rec: dict | None) -> dict[str, list[dict]]:
         loops = [e for e in page["elements"] if isinstance(e, dict) and e.get("effect") == "loops"]
         by_rule["DK_MOTION_NO_REDUCED_MOTION"].append({
             "source": f"motion comparison {_text(motion_rec.get('at'))}", "check": "motion-render",
-            "route": _text(page.get("route")), "viewport": job.get("viewport") if isinstance(job, dict) else None,
+            "route": _text(page.get("route")), "viewport": _viewport(job.get("viewport")) if isinstance(job, dict) else None,
             "theme": "reduced-motion", "status": "fail" if loops else "pass",
             "targets": [e["normal"].get("target") for e in loops if isinstance(e.get("normal"), dict)][:MAX_TARGETS]})
     return by_rule
@@ -234,9 +260,23 @@ def _matches(text: str, index: dict) -> list[dict]:
     return sorted(found, key=lambda m: m["token"])
 
 
-def build(project: Path, scan: dict, run: dict | None, motion_rec: dict | None) -> dict:
+def _story_matches(path: str, failing: list[dict]) -> list[dict]:
+    """Failing stories of the component this file belongs to (Button.tsx -> Button.stories.tsx)."""
+    name = components.component_name(path)
+    found, seen = [], set()
+    for c in failing:
+        if name and c.get("component") == name and c["story"] not in seen:
+            seen.add(c["story"])
+            found.append({"story": c["story"], "via": f"component name '{name}'", "check": c["check"],
+                          "route": c["route"], "viewport": c["viewport"], "theme": c["theme"], "source": c["source"]})
+            if len(found) >= MAX_MATCHES:
+                break
+    return found
+
+
+def build(project: Path, scan: dict, run: dict | None, motion_rec: dict | None, story_run: dict | None = None) -> dict:
     findings, dropped = _clean_findings(scan)
-    by_rule = _checks(run, motion_rec)
+    by_rule = _checks(run, motion_rec, story_run)
     rules = {}
     for rule, checks in by_rule.items():
         status = "untested" if not checks else "reproduced" if any(c["status"] == "fail" for c in checks) else "not_reproduced"
@@ -244,8 +284,11 @@ def build(project: Path, scan: dict, run: dict | None, motion_rec: dict | None) 
                        "failed": sum(c["status"] == "fail" for c in checks),
                        "routes": sorted({c["route"] for c in checks})[:20]}
     sources = Sources(project)
-    run_at = _run_time(run["id"]) if run else None
+    # A file changed after the oldest run that fed the checks is stale.
+    times = [t for t in (_run_time(r["id"]) for r in (run, story_run) if r and isinstance(r.get("id"), str)) if t]
+    run_at = min(times) if times else None
     indexes = {r: _token_index([c for c in cs if c["status"] == "fail"]) for r, cs in by_rule.items()}
+    failing_stories = {r: [c for c in cs if c["status"] == "fail" and c.get("story")] for r, cs in by_rule.items()}
     deadline = time.monotonic() + BUDGET_S
     out = []
     for f in findings:
@@ -267,9 +310,12 @@ def build(project: Path, scan: dict, run: dict | None, motion_rec: dict | None) 
         elif rule["status"] == "not_reproduced":
             entry.update(status="not_reproduced", reason=_text(f"{rule['check']} passed on {', '.join(rule['routes'])}"))
         else:
-            entry["matched_by"] = _matches(text, indexes[f["rule_id"]])
-            entry.update(status="matched" if entry["matched_by"] else "reproduced",
-                         reason=f"{rule['check']} failed {rule['failed']} of {rule['tested']} times")
+            by_story = _story_matches(rel, failing_stories[f["rule_id"]])
+            entry["matched_by"] = (by_story + _matches(text, indexes[f["rule_id"]]))[:MAX_MATCHES]
+            reason = f"{rule['check']} failed {rule['failed']} of {rule['tested']} times"
+            if by_story:
+                reason += f", in story {', '.join(m['story'] for m in by_story[:3])} of this component"
+            entry.update(status="matched" if entry["matched_by"] else "reproduced", reason=_text(reason))
         out.append(entry)
     counts = {s: sum(e["status"] == s for e in out) for s in STATUSES}
     record = {"schema": SCHEMA, "akos_evidence_contract": AKOS_EVIDENCE_CONTRACT, "source": SOURCE, "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -277,7 +323,11 @@ def build(project: Path, scan: dict, run: dict | None, motion_rec: dict | None) 
                                    "skipped_malformed": dropped},
             "sources": {"visual_run": run["id"] if run else None, "visual_status": _text((run or {}).get("status")),
                         "base_url": _text(((run or {}).get("job") or {}).get("base_url")) if isinstance((run or {}).get("job"), dict) else "",
-                        "motion_at": _text((motion_rec or {}).get("at"))},
+                        "motion_at": _text((motion_rec or {}).get("at")),
+                        "story_run": story_run["id"] if story_run else None,
+                        "story_status": _text((story_run or {}).get("status")),
+                        "storybook_url": _text(story_run["job"].get("base_url"))
+                        if story_run and isinstance(story_run.get("job"), dict) else ""},
             "counts": counts, "rules": rules, "findings": out}
     if len(json.dumps(record)) > AKOS_MAX_BYTES:
         # Keep it readable by AKOS: the name matches are the bulky, Lab-only part.
@@ -285,21 +335,28 @@ def build(project: Path, scan: dict, run: dict | None, motion_rec: dict | None) 
     return record
 
 
-def pick_run(project: Path, run_id: str | None) -> dict | None:
+def pick_run(project: Path, run_id: str | None, space: str = "") -> dict | None:
     """The named run, else the newest one that rendered (ok or partial)."""
     if run_id:
-        run = visual.read_run(project, run_id)
+        run = visual.read_run(project, run_id, space)
         if run is None:
-            raise EvidenceError(f"no such run: {run_id[:40]}")
+            raise EvidenceError(f"no such {'story ' if space else ''}run: {run_id[:40]}")
         return run
-    for r in visual.list_runs(project):
+    for r in visual.list_runs(project, space):
         if r.get("status") in ("ok", "partial"):
-            return visual.read_run(project, r["id"])
+            return visual.read_run(project, r["id"], space)
     return None
 
 
-def attach(project: Path, scan: dict, run_id: str | None = None, write: bool = True) -> dict:
-    record = build(project, scan, pick_run(project, run_id), motion.last_render(project))
+def attach(project: Path, scan: dict, run_id: str | None = None, write: bool = True,
+           story_run_id: str | None = None) -> dict:
+    try:
+        story_run = pick_run(project, story_run_id, components.SPACE)
+    except visual.CaptureError:
+        if story_run_id:
+            raise
+        story_run = None  # an unreadable story space must not hide the page and motion evidence
+    record = build(project, scan, pick_run(project, run_id), motion.last_render(project), story_run)
     if write:
         visual.write_json(visual._ensure_lab_dir(project) / "evidence.json", record)
     return record
@@ -319,11 +376,12 @@ def main(argv=None) -> int:
     ap.add_argument("project", type=Path)
     ap.add_argument("--scan", required=True, help="scan.py JSON file, or - for stdin")
     ap.add_argument("--run", help="Visual run id (default: the newest that rendered)")
+    ap.add_argument("--story-run", help="Visual run id of Storybook stories (default: the newest that rendered)")
     ap.add_argument("--no-write", action="store_true", help="print only; do not write .ipaud/lab/evidence.json")
     a = ap.parse_args(argv)
     try:
         scan = json.load(sys.stdin) if a.scan == "-" else json.loads(Path(a.scan).read_text())
-        record = attach(a.project, scan, a.run, write=not a.no_write)
+        record = attach(a.project, scan, a.run, write=not a.no_write, story_run_id=a.story_run)
     except (OSError, ValueError) as exc:
         print(f"evidence: {exc}", file=sys.stderr)
         return 1

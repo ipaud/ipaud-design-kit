@@ -222,6 +222,10 @@ The file (`schema: ipaud-lab-evidence/1`) carries the run and motion comparison 
 
 Not built: tying elements to findings by source maps (the match is by name).
 
+## What 0.13 built: story runs in the rendered evidence
+
+The newest story run that rendered joins the page run and the motion comparison in `evidence.json` (or the one named with `--story-run` / `story_run_id`). Capturing stories keeps each story's file (`importPath` from the index) in `run.json`. A finding is **matched** by a story when that story failed the rule's check and renders the finding's component, by file name: `Button.tsx`, `Button.module.css` and `Button/index.tsx` all belong to `Button.stories.tsx` (without a story file, the title's last part). `matched_by` names the story and the tie (`via: component name 'button'`); the AKOS reason says "in story button--primary of this component". Class and id ties work on story checks as on pages. Generic folder names (`src/index.ts`, `components/styles.css`) tie nothing. It is a name match, not proof: two components with the same name in different folders tie together. Story metadata in `run.json` is read with caps (300-character paths, one name per story), and an unreadable story space never hides the page and motion evidence. Rule status, staleness (against the older of the two runs) and the AKOS contract are unchanged; AKOS needed no change.
+
 ## What 0.12 built: Component Lab (Storybook)
 
 ```

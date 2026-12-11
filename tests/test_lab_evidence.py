@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 from contextlib import redirect_stdout
@@ -178,6 +179,66 @@ class Build(unittest.TestCase):
         self.assertEqual(evidence.load(self.project)["counts"]["matched"], 1)
         with self.assertRaises(evidence.EvidenceError):
             evidence.attach(self.project, {"findings": []}, "20990101T000000000Z-00000000")
+
+    def story_run(self, *checks, rid="20991231T235959000Z-cafecafe"):
+        return {"id": rid, "status": "ok", "job": {"base_url": "http://localhost:6006"}, "checks": list(checks),
+                "stories": {"button--primary": {"title": "Button", "name": "Primary",
+                                                "import_path": "./src/Button/Button.stories.tsx"},
+                            "card--glass": {"title": "UI/Card", "name": "Glass", "import_path": ""}}}
+
+    def test_a_failing_story_matches_its_components_files_only(self):
+        route = lambda sid: f"/iframe.html?id={sid}&viewMode=story"
+        (self.project / "src" / "Button").mkdir()
+        (self.project / "src" / "Button" / "Button.module.css").write_text(".root { transition: all .2s; }\n")
+        (self.project / "src" / "Card.css").write_text(".card { transition: all 1s; }\n")
+        story_run = self.story_run(check("DK_TRANSITION_ALL", "transition-all", "fail", [target("root")], route("button--primary")),
+                                   check("DK_TRANSITION_ALL", "transition-all", "pass", [], route("card--glass")),
+                                   check("DK_TRANSITION_ALL", "transition-all", "fail", [], "/planted"))
+        scan = {"findings": [finding("DK_TRANSITION_ALL", 1, "src/Button/Button.module.css"),
+                             finding("DK_TRANSITION_ALL", 1, "src/Card.css")]}
+        r = evidence.build(self.project, scan, None, None, story_run)
+        button, card = r["findings"]
+        self.assertEqual(button["status"], "matched")
+        self.assertEqual([m.get("story") for m in button["matched_by"]], ["button--primary", None])  # story, then the .root class
+        self.assertEqual(button["matched_by"][0]["via"], "component name 'button'")
+        self.assertIn("in story button--primary of this component", button["reason"])
+        # Card's story passed, but the rule failed elsewhere: reproduced, not tied.
+        self.assertEqual((card["status"], card["matched_by"]), ("reproduced", []))
+        self.assertEqual(r["rules"]["DK_TRANSITION_ALL"]["routes"], ["story button--primary", "story card--glass"])
+        self.assertEqual((r["sources"]["story_run"], r["sources"]["storybook_url"]), (story_run["id"], "http://localhost:6006"))
+        passing = self.story_run(check("DK_TRANSITION_ALL", "transition-all", "pass", [], route("button--primary")))
+        f = evidence.build(self.project, {"findings": scan["findings"][:1]}, None, None, passing)["findings"][0]
+        self.assertEqual((f["status"], f["reason"]), ("not_reproduced", "transition-all passed on story button--primary"))
+
+    def test_attach_picks_the_newest_story_run_and_the_older_run_sets_stale(self):
+        runs = visual._ensure_space(self.project, "components") / "runs"
+        runs.mkdir()
+        old = "20000101T000000000Z-aaaaaaaa"
+        (runs / old).mkdir()
+        (runs / old / "run.json").write_text(json.dumps(self.story_run(rid=old)))
+        r = evidence.attach(self.project, {"findings": [finding("DK_FOCUS_OUTLINE_REMOVED", 3)]}, write=False)
+        self.assertEqual(r["sources"]["story_run"], old)
+        self.assertTrue(r["findings"][0]["stale"])
+        with self.assertRaisesRegex(evidence.EvidenceError, "no such story run"):
+            evidence.attach(self.project, {"findings": []}, story_run_id="20990101T000000000Z-00000000")
+
+    def test_planted_story_runs_stay_cheap_and_never_hide_page_evidence(self):
+        route = "/iframe.html?id=button--primary&viewMode=story"
+        planted = self.story_run(*[{**check("DK_TRANSITION_ALL", "transition-all", "fail", [], route), "viewport": {"x": 1}}] * 500)
+        planted["stories"]["button--primary"] = {"import_path": "a/" * 2_000_000, "title": "b/" * 2_000_000}
+        start = time.monotonic()
+        r = evidence.build(self.project, {"findings": [finding("DK_TRANSITION_ALL", 1, "src/Button.css")]}, None, None, planted)
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertEqual((r["findings"][0]["status"], r["findings"][0]["matched_by"]), ("reproduced", []))
+        # A linked story space is refused, but only when a story run is asked for by name.
+        visual._ensure_lab_dir(self.project)
+        elsewhere = self.project / "elsewhere"
+        elsewhere.mkdir()
+        (visual.lab_dir(self.project) / "components").symlink_to(elsewhere)
+        r = evidence.attach(self.project, {"findings": [finding("DK_TINY_TEXT", 5)]}, write=False)
+        self.assertIsNone(r["sources"]["story_run"])
+        with self.assertRaises(visual.CaptureError):
+            evidence.attach(self.project, {"findings": []}, write=False, story_run_id="20990101T000000000Z-00000000")
 
     def test_cli_prints_without_writing(self):
         scan_file = self.project / "scan.json"

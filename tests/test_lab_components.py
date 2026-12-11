@@ -15,13 +15,16 @@ from helpers import KIT
 
 sys.path.insert(0, str(KIT / "lab"))
 import components  # noqa: E402
+import evidence  # noqa: E402
 import visual  # noqa: E402
 
 PLAYWRIGHT = os.environ.get("IPAUD_TEST_PLAYWRIGHT_DIR")
 INDEX = {"v": 5, "entries": {
-    "button--primary": {"id": "button--primary", "title": "Button", "name": "Primary", "type": "story"},
+    "button--primary": {"id": "button--primary", "title": "Button", "name": "Primary", "type": "story",
+                        "importPath": "./src/components/Button.stories.tsx"},
     "button--docs": {"id": "button--docs", "title": "Button", "name": "Docs", "type": "docs"},
-    "card--glass": {"id": "card--glass", "title": "Card", "name": "Glass\x1b[2J", "type": "story"},
+    "card--glass": {"id": "card--glass", "title": "Card", "name": "Glass\x1b[2J", "type": "story",
+                    "importPath": "./src/Card.stories.tsx\n"},
     "bad": {"id": "../etc", "title": "x", "name": "y", "type": "story"},
     "broken--story": {"id": "broken--story", "title": "Broken", "name": "Story", "type": "story"},
 }}
@@ -72,6 +75,7 @@ class StoryIndex(unittest.TestCase):
         self.assertEqual(r["index"], "/index.json")
         self.assertEqual([s["id"] for s in r["stories"]], ["button--primary", "card--glass", "broken--story"])
         self.assertEqual(r["stories"][1]["name"], "Glass[2J")  # control characters stripped
+        self.assertEqual([s["import_path"] for s in r["stories"]], ["./src/components/Button.stories.tsx", "", ""])
         self.assertFalse(r["truncated"])
 
     def test_storybook_6_stories_json_is_the_fallback(self):
@@ -133,6 +137,17 @@ class StoryIndex(unittest.TestCase):
             components.capture(self.tmp, {"base_url": base, "stories": ["button--primary", "ghost--story"]},
                                None, None)
         cap.assert_not_called()
+
+    def test_component_names_tie_story_files_to_component_files(self):
+        for path, name in [("./src/Button.stories.tsx", "button"), ("src/Button/index.tsx", "button"),
+                           ("Button.module.css", "button"), ("src/button-group/ButtonGroup.vue", "buttongroup"),
+                           ("src/card/styles.css", "card"), ("", ""), ("index.ts", ""),
+                           ("./src/index.stories.ts", ""), ("../index.ts", ""), ("src/components/styles.css", ""),
+                           ("x/" * 200 + "Button.tsx", ""), ("src/Cafe\u0301.tsx", "caf\u00e9")]:
+            with self.subTest(path=path):
+                self.assertEqual(components.component_name(path), name)
+        self.assertEqual(components.story_component({"import_path": "", "title": "Components/Glass Card"}), "glasscard")
+        self.assertEqual(components.story_component("planted"), "")
 
     def test_story_ids_become_storybook_routes(self):
         body = components.job_body({"stories": ["button--primary"]})
@@ -203,6 +218,16 @@ class RealStorybookCapture(unittest.TestCase):
             self.assertEqual((ta[0]["status"], ta[0]["targets"][0]["classes"]), ("fail", ["btn"]))
             self.assertEqual(visual.list_runs(project), [])  # pages space untouched
             self.assertEqual(len(visual.list_runs(project, "components")), 1)
+            # The run keeps each story's file, so evidence ties the failing story to Button's code.
+            self.assertEqual(run["stories"]["button--primary"]["import_path"], "./src/components/Button.stories.tsx")
+            (project / "src" / "components").mkdir(parents=True)
+            (project / "src" / "components" / "Button.css").write_text(".x { transition: all .2s; }\n")
+            scan = {"findings": [{"rule_id": "DK_TRANSITION_ALL", "evidence": [
+                {"path": "src/components/Button.css", "line_start": 1, "line_end": 1, "snippet": ""}]}]}
+            rec = evidence.attach(project, scan)
+            f = rec["findings"][0]
+            self.assertEqual((f["status"], f["matched_by"][0]["story"]), ("matched", "button--primary"))
+            self.assertEqual(rec["sources"]["story_run"], run["id"])
 
 
 if __name__ == "__main__":
