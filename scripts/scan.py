@@ -21,6 +21,7 @@ import standalone  # noqa: E402
 
 ORDER = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
 EXIT = {"ok": 0, "error": 1, "findings": 2}
+EVIDENCE_CONTRACT = 1  # AKOS external evidence contract this Kit writes
 
 
 def markdown(result: dict) -> str:
@@ -47,6 +48,8 @@ def main(argv=None) -> int:
     ap.add_argument("--profile", help="AKOS reasoning profile (default: the project's .akos/config.md)")
     ap.add_argument("--format", choices=["json", "markdown"], default="markdown")
     ap.add_argument("--fail-on", choices=ORDER, help="Also exit 2 on a finding at or above this severity")
+    ap.add_argument("--evidence", type=Path, metavar="FILE",
+                    help="Rendered evidence (.ipaud/lab/evidence.json) for AKOS to attach as `observed` (akos mode)")
     a = ap.parse_args(argv)
     target = a.target.resolve()
     if not target.is_dir():
@@ -64,9 +67,16 @@ def main(argv=None) -> int:
               file=sys.stderr)
         return 1
 
+    evidence = a.evidence.resolve() if a.evidence else None
+    speaks = contract and type(contract.get("evidence_contract")) is int and contract["evidence_contract"] == EVIDENCE_CONTRACT
+    if evidence and not speaks:
+        print("note: --evidence needs an AKOS that reads external evidence; ignored. "
+              "The Design Lab's Audit view shows it.", file=sys.stderr)
+        evidence = None
     if contract:
         try:
-            code, result = akos_bridge.run(home, target, a.profile or akos_bridge.project_profile(home, target))
+            code, result = akos_bridge.run(home, target, a.profile or akos_bridge.project_profile(home, target),
+                                           evidence)
         except (akos_bridge.BridgeError, OSError, subprocess.SubprocessError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1

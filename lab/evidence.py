@@ -38,6 +38,11 @@ import motion  # noqa: E402
 import visual  # noqa: E402
 
 SCHEMA = "ipaud-lab-evidence/1"
+# Also an AKOS external evidence file (docs/contracts/external-evidence.md in AKOS):
+# `akos rules run --evidence` reads source, findings[].rule_id/path/line/status/reason/stale.
+AKOS_EVIDENCE_CONTRACT = 1
+SOURCE = "ipaud-design-kit lab"
+AKOS_MAX_BYTES = 9 * 1024 * 1024  # AKOS refuses a whole evidence file over 10 MB
 RENDER_CHECKS = {
     "DK_FIXED_WIDTH_OVERFLOW": "overflow",
     "DK_TINY_TEXT": "tiny-text",
@@ -109,7 +114,9 @@ def _clean_findings(scan) -> tuple[list[dict], int]:
     out = []
     for f in scan["findings"]:
         ev = f.get("evidence") if isinstance(f, dict) else None
-        ev = [e for e in ev if isinstance(e, dict) and isinstance(e.get("path"), str)] if isinstance(ev, list) else []
+        # AKOS refuses a whole evidence file over one bad entry: keep only well-formed locations.
+        ev = [e for e in ev if isinstance(e, dict) and isinstance(e.get("path"), str) and e["path"]
+              and type(e.get("line_start")) is int and e["line_start"] >= 1] if isinstance(ev, list) else []
         if not isinstance(f, dict) or not isinstance(f.get("rule_id"), str) or not ev:
             continue
         out.append({**f, "evidence": ev})
@@ -142,6 +149,11 @@ class Sources:
             except (OSError, ValueError):
                 self.cache[p] = None
         return self.cache[p]
+
+    def rel(self, raw: str) -> str:
+        """Project-relative path, the key AKOS matches on; the raw path if outside."""
+        p = self.resolve(raw)
+        return p.relative_to(self.root).as_posix() if p else raw
 
     def context(self, f: dict) -> tuple[str, float | None, str]:
         """Source text around the finding (falls back to the snippets), its
@@ -239,13 +251,13 @@ def build(project: Path, scan: dict, run: dict | None, motion_rec: dict | None) 
     for f in findings:
         if time.monotonic() > deadline:
             ev = f["evidence"][0]
-            out.append({"rule_id": f["rule_id"], "path": _text(ev["path"]), "line": ev.get("line_start"),
+            out.append({"rule_id": f["rule_id"], "path": sources.rel(ev["path"]), "line": ev.get("line_start"),
                         "matched_by": [], "stale": False, "status": "untested", "reason": "evidence time budget reached"})
             continue
         text, mtime, rel = sources.context(f)
         ev = f["evidence"][0]
         entry = {"rule_id": f["rule_id"], "severity": f.get("severity"), "level": f.get("level"),
-                 "confidence": f.get("confidence"), "path": _text(rel), "line": ev.get("line_start"), "matched_by": [],
+                 "confidence": f.get("confidence"), "path": rel, "line": ev.get("line_start"), "matched_by": [],
                  "stale": bool(run_at and mtime and mtime > run_at)}
         rule = rules.get(f["rule_id"])
         if rule is None:
@@ -260,13 +272,17 @@ def build(project: Path, scan: dict, run: dict | None, motion_rec: dict | None) 
                          reason=f"{rule['check']} failed {rule['failed']} of {rule['tested']} times")
         out.append(entry)
     counts = {s: sum(e["status"] == s for e in out) for s in STATUSES}
-    return {"schema": SCHEMA, "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    record = {"schema": SCHEMA, "akos_evidence_contract": AKOS_EVIDENCE_CONTRACT, "source": SOURCE, "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "note": NOTE, "provenance": PROVENANCE, "scan": {"mode": scan.get("mode"), "status": scan.get("status"), "findings": len(findings),
                                    "skipped_malformed": dropped},
             "sources": {"visual_run": run["id"] if run else None, "visual_status": _text((run or {}).get("status")),
                         "base_url": _text(((run or {}).get("job") or {}).get("base_url")) if isinstance((run or {}).get("job"), dict) else "",
                         "motion_at": _text((motion_rec or {}).get("at"))},
             "counts": counts, "rules": rules, "findings": out}
+    if len(json.dumps(record)) > AKOS_MAX_BYTES:
+        # Keep it readable by AKOS: the name matches are the bulky, Lab-only part.
+        record = {**record, "matched_by_dropped": True, "findings": [{**e, "matched_by": []} for e in out]}
+    return record
 
 
 def pick_run(project: Path, run_id: str | None) -> dict | None:

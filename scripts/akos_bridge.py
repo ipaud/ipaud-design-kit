@@ -70,10 +70,12 @@ def project_profile(home: Path, target: Path) -> str | None:
     return m.group(1) if m else None
 
 
-def run(home: Path, target: Path, profile: str | None = None) -> tuple[int, dict]:
+def run(home: Path, target: Path, profile: str | None = None, evidence: Path | None = None) -> tuple[int, dict]:
     args = ["rules", "run", str(target), "--rules-root", str(KIT), "--domain", "design", "--format", "json"]
     if profile:
         args.append(f"--profile={profile}")
+    if evidence:
+        args += ["--evidence", str(evidence)]
     proc = _akos(home, *args)
     try:
         result = json.loads(proc.stdout)

@@ -221,6 +221,10 @@ The file (`schema: ipaud-lab-evidence/1`) carries the run and motion comparison 
 
 Not built: tying elements to findings by source maps (the match is by name).
 
+## What 0.10 built: AKOS reads the evidence
+
+`evidence.json` doubles as an AKOS external evidence file (`akos_evidence_contract: 1`, `source`; see `docs/integration-contract.md`). `scan.py --evidence .ipaud/lab/evidence.json` in akos mode makes AKOS attach each status to its finding as `observed`, so the AKOS review cites it from the findings it already reads instead of from a second file. AKOS validates the whole file, strips control characters from its text, and never re-scores. Standalone mode and older AKOS ignore the flag with a note; the Audit view shows the evidence either way.
+
 ## What 0.9 built: design render checks
 
 `capture.mjs` reads computed styles at the largest viewport of every capture (up to 5,000 visible elements, 50 translucent panels with 500 text elements inside them and 10 s a page; the detail says when a cap cut it, and counts elements it could not measure) and adds five checks. They feed `evidence.py` like the first four.

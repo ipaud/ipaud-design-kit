@@ -15,7 +15,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import KIT  # noqa: E402
+sys.path.insert(0, str(KIT / "lab"))
 import akos_bridge  # noqa: E402
+import evidence as lab_evidence  # noqa: E402
 import scan as scan_cli  # noqa: E402
 
 STUB = """#!/bin/sh
@@ -27,6 +29,7 @@ case "$1 $2" in
 esac
 """
 CONTRACT_OK = """echo '{"akos_version": "9.9.9", "rule_contract": 1, "rule_roots": true}'"""
+CONTRACT_EVIDENCE = """echo '{"akos_version": "9.9.9", "rule_contract": 1, "rule_roots": true, "evidence_contract": 1}'"""
 RUN_OK = """echo '{"status": "ok", "summary": {"rules_discovered": 5, "rules_executed": 5, "findings": 0, "errors": 0}, "findings": [], "errors": []}'"""
 
 
@@ -130,6 +133,38 @@ class BridgeCase(unittest.TestCase):
         (rejected / "bin" / "calls.log").unlink()
         self.cli("--akos-home", str(rejected))
         self.assertNotIn("--profile", self.calls(rejected)[-1])
+
+    def test_evidence_goes_only_to_an_akos_that_reads_it(self):
+        ev = self.tmp / "evidence.json"
+        ev.write_text("{}")
+        home = self.stub(contract=CONTRACT_EVIDENCE)
+        self.cli("--akos-home", str(home), "--evidence", str(ev))
+        self.assertIn(f"--evidence {ev}", self.calls(home)[-1])
+
+        older = self.stub()  # same folder, contract without evidence_contract
+        (older / "bin" / "calls.log").unlink()
+        code, _, err = self.cli("--akos-home", str(older), "--evidence", str(ev))
+        self.assertEqual(code, 0)
+        self.assertNotIn("--evidence", self.calls(older)[-1])
+        self.assertIn("--evidence needs an AKOS that reads external evidence", err)
+        _, _, err = self.cli("--mode", "standalone", "--evidence", str(ev))
+        self.assertIn("ignored", err)
+
+    @unittest.skipUnless(os.environ.get("AKOS_REAL_HOME"), "set AKOS_REAL_HOME to run against a real AKOS")
+    def test_real_akos_attaches_lab_evidence_to_every_finding_it_names(self):
+        self.project = KIT / "benchmarks" / "cases"
+        os.environ["PATH"] = os.environ.get("AKOS_TEST_PATH", "/usr/bin:/bin")
+        alone = json.loads(self.cli("--mode", "standalone")[1])
+        record = lab_evidence.build(self.project, alone, None, None)  # no run: every finding untested
+        ev = self.tmp / "evidence.json"
+        ev.write_text(json.dumps(record))
+        code, out, err = self.cli("--mode", "akos", "--akos-home", os.environ["AKOS_REAL_HOME"], "--evidence", str(ev))
+        result = json.loads(out)
+        self.assertNotIn("ignored", err)
+        self.assertEqual(result["summary"]["observed"]["attached"], len(result["findings"]))
+        self.assertEqual(result["summary"]["observed"]["unmatched"], 0)
+        self.assertEqual({f["observed"]["status"] for f in result["findings"]}, {"untested"})
+        self.assertEqual({f["observed"]["source"] for f in result["findings"]}, {lab_evidence.SOURCE})
 
     @unittest.skipUnless(os.environ.get("AKOS_REAL_HOME"), "set AKOS_REAL_HOME to run against a real AKOS")
     def test_real_akos_and_standalone_agree_on_the_corpus(self):

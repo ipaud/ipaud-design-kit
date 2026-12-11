@@ -5,6 +5,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from contextlib import redirect_stdout
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -99,6 +100,42 @@ class Build(unittest.TestCase):
         r = evidence.build(self.project, {"findings": [1, {"rule_id": 3}, {"rule_id": "X", "evidence": [{}]},
                                                       finding("DK_TINY_TEXT", 5)]}, None, None)
         self.assertEqual((r["scan"]["findings"], r["scan"]["skipped_malformed"]), (1, 3))
+
+    def test_record_is_an_akos_external_evidence_file(self):
+        bad_lines = [finding("DK_TINY_TEXT", v) for v in (0, True, None, "5")] + [finding("DK_TINY_TEXT", 5, path="")]
+        r = evidence.build(self.project, {"findings": bad_lines + [finding("DK_TINY_TEXT", 5)]}, self.run, None)
+        self.assertEqual((r["akos_evidence_contract"], r["source"]), (1, "ipaud-design-kit lab"))
+        self.assertEqual(r["scan"]["skipped_malformed"], 5)  # AKOS would refuse the whole file over one of them
+        entry = r["findings"][0]
+        self.assertEqual((entry["path"], entry["line"]), ("src/app.css", 5))
+        self.assertIsInstance(entry["stale"], bool)
+        self.assertIsInstance(entry["reason"], str)
+        home = os.environ.get("AKOS_HOME")
+        if home:  # the same file through AKOS's own validator
+            sys.path.insert(0, str(Path(home) / "rules"))
+            import observed
+            self.assertIn(("DK_TINY_TEXT", "src/app.css", 5), observed.load(self._write(r))["index"])
+
+    def test_akos_keys_hold_past_the_budget_for_long_paths_and_in_huge_files(self):
+        long_dir = self.project / ("d" * 120) / ("e" * 120)
+        long_dir.mkdir(parents=True)
+        (long_dir / "x.css").write_text(CSS)
+        long_rel = long_dir.relative_to(self.project).as_posix() + "/x.css"
+        scan = {"findings": [finding("DK_TINY_TEXT", 5, path=str(self.project / "src" / "app.css")),
+                             finding("DK_TINY_TEXT", 5, path=long_rel)]}
+        with mock.patch.object(evidence, "BUDGET_S", -1):  # every finding past the budget
+            r = evidence.build(self.project, scan, self.run, None)
+        self.assertEqual([e["path"] for e in r["findings"]], ["src/app.css", long_rel])
+        self.assertEqual({e["status"] for e in r["findings"]}, {"untested"})
+        with mock.patch.object(evidence, "AKOS_MAX_BYTES", 10):
+            r = evidence.build(self.project, scan, self.run, None)
+        self.assertTrue(r["matched_by_dropped"])
+        self.assertEqual({len(e["matched_by"]) for e in r["findings"]}, {0})
+
+    def _write(self, record):
+        f = self.project / "evidence.json"
+        f.write_text(json.dumps(record))
+        return f
 
     def test_planted_runs_cost_linear_work_and_odd_shapes_do_not_crash(self):
         import time

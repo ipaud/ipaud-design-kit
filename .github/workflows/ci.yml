@@ -11,7 +11,7 @@ permissions:
 env:
   # The AKOS commit the full job tests against: branch feat/external-rule-roots
   # (unreleased). Move it to the release commit once AKOS ships rule roots.
-  AKOS_REF: 048632ada77501d496aa6ae11e92e050a7b78ea4
+  AKOS_REF: 8df42a3b6bf3416501df2a55960b56659f292a93
 
 jobs:
   standalone:

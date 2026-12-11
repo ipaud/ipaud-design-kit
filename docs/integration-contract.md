@@ -36,12 +36,19 @@ In akos mode, findings enter the AKOS review as part of its deterministic pass, 
 
 Suppression is the AKOS directive in both modes: `akos:allow DK_RULE_ID` in a comment on the evidence line or the four lines above. AKOS mode lexes JS-family comments exactly; standalone approximates (comment opener earlier on the line).
 
+## Rendered evidence
+
+`.ipaud/lab/evidence.json` is also an AKOS external evidence file (`docs/contracts/external-evidence.md` in AKOS): it declares `akos_evidence_contract: 1` and `source: ipaud-design-kit lab`, and each entry carries `rule_id`, `path` (relative to the project), `line`, `status`, `reason` and `stale`; the Kit's own keys (`matched_by`, `rules`, `sources`) ride along and AKOS ignores them. Findings without a valid path and line are left out, because AKOS refuses a whole file over one bad entry.
+
+`scan.py --evidence FILE` passes it to `akos rules run --evidence` when the probe reports `evidence_contract: 1`; otherwise (older AKOS, standalone) it prints a note and ignores it. AKOS attaches each entry to the finding with the same rule, path and line as `observed` and never changes a severity, status or exit code. Scan the same folder the evidence was built for, or entries stay unmatched (`summary.observed.unmatched`).
+
 ## Compatibility
 
 | AKOS | Kit 0.3 behaviour |
 |---|---|
 | no `akos rules contract` (≤ 1.20.0) | standalone |
 | `rule_contract: 1` | akos mode |
+| `evidence_contract: 1` as well | akos mode, and `--evidence` is passed through |
 | `rule_contract` ≠ 1 | standalone until the Kit supports it |
 | absent | standalone |
 
