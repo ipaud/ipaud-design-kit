@@ -222,6 +222,12 @@ The file (`schema: ipaud-lab-evidence/1`) carries the run and motion comparison 
 
 Not built: tying elements to findings by source maps (the match is by name).
 
+## What 0.19 built: text contrast at rest
+
+`text-contrast` (WCAG 1.4.3, AA) runs with the design checks: widest viewport, every theme, pages and stories. Every element with a text node of its own (up to 5,000, 5 s a page; the detail says when a cap cut it) is measured with the same function as `state-contrast`: the text colour over the element's own background, composited over the solid backgrounds behind it (the canvas colour at the bottom), 4.5:1 or 3:1 for large text (24px, or 18.66px bold). Not judged: gradient-filled text (`background-clip: text`, which `gradient-text` measures) and transparent-filled text (`-webkit-text-fill-color`, which is used as the text colour when set); text over a background image or gradient; text whose box overlaps something painted that is not its ancestor (an `<img>`, video, canvas or SVG, a background image, an absolutely or fixed positioned element with a fill: a hero title over a photo); text with a `text-shadow`; text inside an element or ancestor with `opacity` under 1; disabled controls and text inside them or a disabled `fieldset` (exempt in 1.4.3). Not counted: elements 2px or smaller, `visibility: hidden` or clipped (visually hidden). Failures are grouped by element label and ratio, worst first, with a count. Lab only (`rule_id: null`).
+
+Limits: incidental text and logotypes (exempt in 1.4.3) are judged like any text; `mix-blend-mode`, filters and a `color-scheme` set below `<html>` are not seen; a painted element that overlaps text from above (a fixed header at load) also marks it not judged; SVG `<text>` and form field values are not read.
+
 ## What 0.18 built: target size
 
 `target-size` (WCAG 2.5.8 Target Size (Minimum), AA) runs with `tiny-text`: narrowest viewport, first theme, pages and stories. It reads every element matching the Lab's control selector (`a[href]`, `button`, form fields, `summary`, `[role=button]`, `[role=link]`, focusable `[tabindex]`; up to 500) and follows the criterion:

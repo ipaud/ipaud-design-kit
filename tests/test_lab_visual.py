@@ -222,8 +222,54 @@ body{margin:0;font:16px/1.5 sans-serif} .i{position:absolute;width:16px;height:1
 </body></html>"""
 
 
+# Text contrast at rest: two pale paragraphs (fail, grouped), large grey heading (passes at
+# 3:1), black paragraph (passes); gradient-filled text, text over a background image, a
+# disabled button, text inside a disabled button, white hero text over a sibling <img>,
+# transparent-filled text and text with a shadow are not judged; visually hidden text is
+# not counted. The dark theme fails on its own palette.
+TEXT_SITE = """<!doctype html><html><head><style>
+body{background:#fff;color:#000;font:16px sans-serif} .muted{color:#999} h1{color:#888;font-size:32px;font-weight:400}
+.grad{background:linear-gradient(#000,#333);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero{background-image:linear-gradient(#000,#222);color:#fff} button{color:#ccc;background:#fff}
+.photo{position:relative;height:60px} .photo img{position:absolute;inset:0;width:100%;height:100%} .photo b{position:relative;color:#fff}
+.fillnone{color:#000;-webkit-text-fill-color:transparent} .shadow{color:#fff;text-shadow:0 0 3px #000}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+@media (prefers-color-scheme:dark){body{background:#111;color:#eee} .muted{color:#555}}
+</style></head><body><h1>Title</h1><p class="muted">Note one</p><p class="muted">Note two</p><p>Body copy</p>
+<span class="grad">Shiny</span><div class="hero">Over an image</div><button disabled>Off</button><span class="sr">Hidden</span>
+<button disabled><span>Inner</span></button><div class="photo"><img alt="" src="data:,"><b>On photo</b></div>
+<i class="fillnone">Clear</i><em class="shadow">Shadowed</em>
+</body></html>"""
+
+
 @unittest.skipUnless(PLAYWRIGHT, "set IPAUD_TEST_PLAYWRIGHT_DIR to a folder with node_modules/playwright")
 class RealCapture(unittest.TestCase):
+    def test_resting_text_contrast_is_measured_page_wide(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site, project = Path(tmp) / "site", Path(tmp) / "app"
+            site.mkdir()
+            project.mkdir()
+            (site / "index.html").write_text(TEXT_SITE)
+            SimpleHTTPRequestHandler.log_message = lambda *a: None
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(site)))
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                run = visual.capture(project, {"base_url": f"http://127.0.0.1:{srv.server_address[1]}", "routes": ["/"],
+                                               "viewports": [390, 1440], "themes": ["light", "dark"]}, PLAYWRIGHT, None)
+                rows = {c["theme"]: c for c in run["checks"] if c["check"] == "text-contrast"}
+                self.assertEqual(sorted(rows), ["dark", "light"])
+                self.assertTrue(all(c["viewport"] == 1440 and c["rule_id"] is None for c in rows.values()))
+                light, dark = rows["light"], rows["dark"]
+                self.assertEqual(light["status"], "fail")
+                self.assertEqual(light["items"], ["p.muted 2.8:1 (needs 4.5:1) x2"])
+                self.assertEqual([t["classes"] for t in light["targets"]], [["muted"], ["muted"]])
+                self.assertIn("4 text elements measured at rest; 2 below", light["detail"])
+                self.assertIn("7 not judged", light["detail"])
+                self.assertEqual(dark["items"], ["p.muted 2.5:1 (needs 4.5:1) x2"])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
     def test_small_pointer_targets_without_spacing_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             site, project = Path(tmp) / "site", Path(tmp) / "app"
