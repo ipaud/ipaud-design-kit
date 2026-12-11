@@ -1,4 +1,4 @@
-# IPAUD Design Kit v0.21.0
+# IPAUD Design Kit v0.22.0
 Plugin para Claude Code (licencia MIT). Skills originales en inglés (respuestas en el idioma del usuario), ocho perfiles visuales, cuatro agentes de revisión y plantillas. No instala dependencias ni modifica aplicaciones automáticamente.
 
 ## Inicio (Mac/Linux)

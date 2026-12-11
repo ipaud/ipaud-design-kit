@@ -61,7 +61,7 @@ class RealDesignChecks(unittest.TestCase):
         self.addCleanup(srv.shutdown)
         run = visual.capture(project, {"base_url": f"http://127.0.0.1:{srv.server_address[1]}", "routes": list(routes),
                                        "viewports": [390, 1440], "themes": ["light", "dark"]}, PLAYWRIGHT, None)
-        self.assertEqual(run["status"], "ok", run.get("error"))
+        self.assertEqual(run["status"], "ok", run.get("error") or [x for x in run["shots"] + run["checks"] if x.get("status") == "error"])
         return project, run
 
     def results(self, run, theme="light"):

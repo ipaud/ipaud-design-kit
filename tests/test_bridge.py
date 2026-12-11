@@ -90,6 +90,15 @@ class BridgeCase(unittest.TestCase):
         self.assertIn("Nothing was installed", err)
         self.assertEqual(code, 0)
 
+    def test_an_akos_that_fails_to_start_is_named_not_called_missing(self):
+        home = self.stub(contract="echo 'AKOS requires Python 3.10 or newer.' >&2; exit 1")
+        code, out, err = self.cli("--akos-home", str(home), "--mode", "akos")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn(f"AKOS at {home} is not usable: `akos rules contract` exited 1: AKOS requires Python 3.10", err)
+        code, out, err = self.cli("--akos-home", str(home))
+        self.assertEqual(json.loads(out)["mode"], "standalone")
+        self.assertIn("is not usable (`akos rules contract` exited 1", err)
+
     def test_other_contract_version_falls_back_to_standalone(self):
         home = self.stub(contract="""echo '{"rule_contract": 2, "rule_roots": true}'""")
         self.assertEqual(json.loads(self.cli("--akos-home", str(home))[1])["mode"], "standalone")

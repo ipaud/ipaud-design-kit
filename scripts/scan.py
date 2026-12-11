@@ -61,10 +61,10 @@ def main(argv=None) -> int:
         if a.akos_home and home is None:
             print(f"error: --akos-home {a.akos_home} has no bin/akos", file=sys.stderr)
             return 1
-        contract = akos_bridge.probe(home) if home else None
+        contract, why = akos_bridge.probe(home) if home else (None, "")
     if a.mode == "akos" and not contract:
-        print("error: no AKOS with rule-root support found (looked at --akos-home, $AKOS_HOME, PATH)",
-              file=sys.stderr)
+        print(f"error: AKOS at {home} is not usable: {why}" if home else
+              "error: no AKOS found (looked at --akos-home, $AKOS_HOME, PATH)", file=sys.stderr)
         return 1
 
     evidence = a.evidence.resolve() if a.evidence else None
@@ -83,7 +83,8 @@ def main(argv=None) -> int:
         result["akos_version"] = contract.get("akos_version")
     else:
         if a.mode == "auto":
-            print("note: no compatible AKOS found; running standalone. Nothing was installed.", file=sys.stderr)
+            print(f"note: AKOS at {home} is not usable ({why}); running standalone. Nothing was installed." if home else
+                  "note: no compatible AKOS found; running standalone. Nothing was installed.", file=sys.stderr)
         result = standalone.scan(target)
         code = EXIT[result["status"]]
 

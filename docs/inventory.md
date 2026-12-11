@@ -1,6 +1,6 @@
 # Capability inventory (2026-12-10)
 
-Checked against the actual repositories: AKOS 1.21.0 (`main`, tag `v1.21.0`) and Design Kit 0.2.0 → 0.21.0.
+Checked against the actual repositories: AKOS 1.21.0 (`main`, tag `v1.21.0`) and Design Kit 0.2.0 → 0.22.0.
 
 ## AKOS
 
@@ -24,7 +24,7 @@ Not in AKOS: rendered-page checks, screenshots, visual regression, design tokens
 
 ## Design Kit
 
-| Area | 0.2.0 | 0.21.0 |
+| Area | 0.2.0 | 0.22.0 |
 |---|---|---|
 | Packaging | Claude Code plugin, no install script, no git, no license | same, plus a marketplace manifest for `/plugin marketplace add`; git repo; MIT license |
 | Skills | 11 (`init, audit, ux-audit, deslop, redesign, design-system, visual-qa, apple, motion, review, scan`), all user-invoked | `scan, audit, review, deslop, visual-qa` updated for akos/standalone modes |

@@ -101,7 +101,9 @@ lab/
   capture.mjs   runs under the user's Node with the user's Playwright
 ```
 
-Flow: the user starts their dev server, enters its URL and routes in the Visual tab, and captures. The run holds full-page screenshots per route × viewport (390 / 768 / 1440 by default) × theme (`colorScheme` emulation), with animations frozen for stable pixels. Approving a run copies its screenshots to the baseline; later captures are diffed against it (per-pixel, channel tolerance 24 for antialiasing; the diff image shows changed pixels in red over a faded copy). A run records status `ok`, `partial` (some routes failed) or `error` (capture did not run), never silently clean.
+Flow: the user starts their dev server, enters its URL and routes in the Visual tab, and captures. The run holds full-page screenshots per route × viewport (390 / 768 / 1440 by default) × theme (`colorScheme` emulation), with animations frozen for stable pixels. Approving a run copies its screenshots to the baseline; later captures are diffed against it (per-pixel, channel tolerance 24 for antialiasing; the diff image shows changed pixels in red over a faded copy). When something below the fold is hidden (`opacity: 0`), the page is scrolled through once before it is read, half a viewport at a time (for at most 3 s, so a very long or endless page is woken in part), and back to where it was, and its finite time-based animations get up to 1.5 s more to end: content revealed on scroll (hidden until it is well inside the screen) is then measured as a reader sees it. Other scroll containers are not scrolled. A route the dev server answers with HTTP 400 or above is a capture error, not a page to judge: that includes a 401 or 403 login wall. A run records status `ok`, `partial` (some routes failed) or `error` (capture did not run), never silently clean. Contrast ratios are shown floored to one decimal, so 2.99:1 reads 2.9:1, never as meeting 3:1.
+
+Use the host the dev server prints. Next.js blocks its development resources for other origins by default (`allowedDevOrigins`), so a Next app captured through `127.0.0.1` when it printed `localhost` never hydrates: client-side reveals, menus and effects do not run, and the checks read an unfinished page.
 
 ### Render checks
 
@@ -110,8 +112,8 @@ Rendered evidence for the static rules. A pass is not an accessibility audit.
 | Check | For rule | How |
 |---|---|---|
 | overflow | `DK_FIXED_WIDTH_OVERFLOW` | page wider than the viewport; elements past the edge that are not inside a scroller |
-| tiny-text | `DK_TINY_TEXT` | text elements under 12px, at the smallest viewport |
-| focus-visible | `DK_FOCUS_OUTLINE_REMOVED` | Tab through up to 25 elements; flag those whose outline, shadow, border, background, colour and underline do not change between focused and blurred |
+| tiny-text | `DK_TINY_TEXT` | text elements under 12px, at the smallest viewport; visually hidden text (`clip`, 2px or smaller) is not counted |
+| focus-visible | `DK_FOCUS_OUTLINE_REMOVED` | Tab through up to 60 elements; flag those whose outline, shadow, border, background, colour and underline do not change between focused and blurred |
 | reduced-motion | `DK_MOTION_NO_REDUCED_MOTION` | with `reducedMotion: reduce` emulated, infinite animations still running |
 
 ### Where files go
@@ -231,7 +233,7 @@ Not built: tying elements to findings by source maps (the match is by name).
 | reaches `<body>` | pass: "Tab went through N elements and left the page" |
 | loops, Escape releases | pass, with the loop named |
 | loops, Escape does not release | fail (WCAG 2.1.2) |
-| 25 Tab stops without either | `n/a`: not decided |
+| 60 Tab stops without either | `n/a`: not decided |
 | no focusable element | `n/a`: "no element reachable with Tab" |
 
 Limits: only forward Tab and Escape are tried (Shift+Tab and other documented exits are not); a page that wraps Tab across all its elements on purpose is reported as a trap; traps reached only after an interaction (opening a menu) are not walked into; the other focus checks stop at the loop (past it Tab reaches nothing new); a cross-origin frame that itself traps focus is not seen. Escape and the extra Tabs change the page, so the walk stays the last check on a loaded page.
@@ -246,9 +248,9 @@ Limits: text that spills out of a fixed-height box with `overflow: visible` and 
 
 ## What 0.19 built: text contrast at rest
 
-`text-contrast` (WCAG 1.4.3, AA) runs with the design checks: widest viewport, every theme, pages and stories. Every element with a text node of its own (up to 5,000, 5 s a page; the detail says when a cap cut it) is measured with the same function as `state-contrast`: the text colour over the element's own background, composited over the solid backgrounds behind it (the canvas colour at the bottom), 4.5:1 or 3:1 for large text (24px, or 18.66px bold). Not judged: gradient-filled text (`background-clip: text`, which `gradient-text` measures) and transparent-filled text (`-webkit-text-fill-color`, which is used as the text colour when set); text over a background image or gradient; text whose box overlaps something painted that is not its ancestor (an `<img>`, video, canvas or SVG, a background image, an absolutely or fixed positioned element with a fill: a hero title over a photo); text with a `text-shadow`; text inside an element or ancestor with `opacity` under 1; disabled controls and text inside them or a disabled `fieldset` (exempt in 1.4.3). Not counted: elements 2px or smaller, `visibility: hidden` or clipped (visually hidden). Failures are grouped by element label and ratio, worst first, with a count. Lab only (`rule_id: null`).
+`text-contrast` (WCAG 1.4.3, AA) runs with the design checks: widest viewport, every theme, pages and stories. Every element with a text node of its own (up to 5,000, 5 s a page; the detail says when a cap cut it) is measured with the same function as `state-contrast`: the text colour over the element's own background, composited over the solid backgrounds behind it (the canvas colour at the bottom), 4.5:1 or 3:1 for large text (24px, or 18.66px bold). Not judged: gradient-filled text (`background-clip: text`, which `gradient-text` measures) and transparent-filled text (`-webkit-text-fill-color`, which is used as the text colour when set); text over a background image; text over a gradient that it passes over only in part (against some of the colours that may be behind it and not others); text whose box overlaps something painted that is not its ancestor (an `<img>`, video, canvas or SVG, a background image, an absolutely or fixed positioned element with a fill: a hero title over a photo); text with a `text-shadow`; text inside an element or ancestor with `opacity` under 1; disabled controls and text inside them or a disabled `fieldset` (exempt in 1.4.3). Not counted: elements 2px or smaller, `visibility: hidden` or clipped (visually hidden). Over gradients, every colour that may be behind the text is tried: each stop and the blend halfway between two stops (a blend can be darker or lighter than both ends) over what lies below, and what lies below unless an opaque gradient that repeats on both axes hides it. Past 64 such colours the text is not judged. The text is judged when it passes, or fails, against all of them. A gradient layer that paints under 5% of its tile is texture (a dot grid, a 1.5px margin rule) and is left out; that share is read from hard px stops on horizontal or vertical linear gradients and on radial gradients that say `circle`, and any other layer (an ellipse, the radial default) counts as whole. Failures are grouped by element label and ratio, worst first, with a count; the detail breaks the not-judged count down by reason. Lab only (`rule_id: null`).
 
-Limits: incidental text and logotypes (exempt in 1.4.3) are judged like any text; `mix-blend-mode`, filters and a `color-scheme` set below `<html>` are not seen; a painted element that overlaps text from above (a fixed header at load) also marks it not judged; SVG `<text>` and form field values are not read.
+Limits: incidental text and logotypes (exempt in 1.4.3) are judged like any text; `mix-blend-mode`, filters and a `color-scheme` set below `<html>` are not seen; a painted element that overlaps text from above (a fixed header at load) also marks it not judged; gradient colours are tried wherever they fall, not where the text sits, and a blend is sampled at its middle only, and text that lands right on a texture dot is judged against the colour under the texture; SVG `<text>` and form field values are not read.
 
 ## What 0.18 built: target size
 
@@ -277,7 +279,7 @@ Page captures (not stories) add two `state-contrast` checks per route, with the 
 | State | Where | How |
 |---|---|---|
 | hover | widest viewport, every theme, before the Tab walk | the page's visible controls (`a[href]`, `button`, form fields, `[role=button]`, `[role=link]`, focusable `[tabindex]`), in document order, up to 20 among the first 50: each is read at rest (pointer parked on a spot with no control), hovered (1 s to reach it), then read again once its own and its children's finite animations and transitions end (at most 400 ms) |
-| focus | widest viewport, first theme | each element the `focus-visible` Tab walk reaches (up to 25), read while focused, after the same wait |
+| focus | widest viewport, first theme | each element the `focus-visible` Tab walk reaches (up to 60), read while focused, after the same wait |
 
 One check per route and state sums them: how many measured, how many fail (each hovered one listed with its resting ratio), how many not judged and how many could not be hovered (covered, moved or re-rendered). The run stays `ok` either way. Not measured: hover in other viewports, focus in the dark theme, states that need a click (open menus, pressed), and text inside child elements with their own colour.
 
@@ -339,7 +341,7 @@ Not built: a harness for projects without Storybook, story args or toolbar globa
 | transition-all | `DK_TRANSITION_ALL` | computed `transition-property: all` with a duration above 0 | first |
 | gradient-text | `DK_GRADIENT_TEXT` | text clipped to a gradient background; each stop composited over the solid colour behind it, the weakest stop against the WCAG ratio (3:1 for large text, 4.5:1 otherwise) | every |
 | glass-contrast | `DK_GLASS_NO_FALLBACK` | text over a `backdrop-filter` panel, worst case: black or white content beneath the panel's own background; text behind an opaque layer (alpha 0.85 or more) is skipped. Then `prefers-reduced-transparency: reduce` is emulated (Chromium CDP, always reset before the next route) and the detail counts the panels that change | every |
-| radius-scale | `DK_RADIUS_SCALE_DRIFT` | distinct rendered corner radii, each value once per element; `0px`, percentages and pills (999px and up) ignored; 4 or more fails, as in the static rule | first |
+| radius-scale | `DK_RADIUS_SCALE_DRIFT` | distinct rendered corner radii, each value once per element; an organic shape (elliptical corners that differ) counts once, as its four corners together; `0px`, percentages and pills (999px and up) ignored; 4 or more fails, as in the static rule | first |
 | shadow-scale | `DK_SHADOW_SCALE_DRIFT` | distinct rendered `box-shadow` values; 4 or more fails | first |
 
 A gradient, a shadow, a radius or a translucent panel is never a defect by itself: the checks fail on contrast, on transitions that animate every property, and on scales that drift. When there is nothing to measure (no gradient text, no panel with text, or an image or gradient behind the text) gradient-text and glass-contrast say `n/a`, not `pass`. The glass check is a worst case, not a measurement of what passes beneath; a pass there is strong, a fail is a lead. The checks run in the page's JavaScript: a page that overrides `getComputedStyle` can forge its own results, so they are as trustworthy as the dev server.
