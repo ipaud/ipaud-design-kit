@@ -3,6 +3,16 @@
 All notable changes to the IPAUD Design Kit. Format follows [Keep a Changelog](https://keepachangelog.com/);
 versions follow semver. 0.3.0 to 0.14.0 were built on one local branch before the first publication.
 
+## [0.21.0] — 2026-12-11
+
+### Added
+
+- `keyboard-trap` render check (WCAG 2.1.2 No Keyboard Trap, level A), in the Tab walk (widest viewport, first theme): Tab past a page's last element lands on `<body>`, so a walk that meets an element again first is caught in a loop. Escape is then pressed: a loop that lets go (focus back on `<body>` or on an element before the loop, as a dialog that keeps focus on purpose does) passes; one that holds on fails, listed as `button.in1 (loop of 2)`. A walk that reaches neither within 25 Tab stops is `n/a`. Pages and stories, Lab only (no static rule).
+
+### Fixed
+
+- The Tab walk follows focus into open shadow roots and same-origin frames. Before, `document.activeElement` (the host or the `<iframe>`) was read while focus moved inside, so `focus-visible` reported an `iframe` with no visible change; those inner stops are now counted apart and not read, and a cross-origin frame is skipped.
+
 ## [0.20.0] — 2026-12-11
 
 ### Added
