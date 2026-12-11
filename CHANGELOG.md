@@ -3,6 +3,13 @@
 All notable changes to the IPAUD Design Kit. Format follows [Keep a Changelog](https://keepachangelog.com/);
 versions follow semver. 0.3.0 to 0.14.0 were built on one local branch before the first publication.
 
+## [0.15.0] — 2026-12-11
+
+### Added
+
+- `focus-contrast` render check: what focus adds to each element reached with Tab (an outline, else a box-shadow ring) against what is behind it, 3:1 (WCAG 1.4.11). Resting rings, the browser's default ring and soft shadows are not measurable, never a pass. Pages and stories; feeds the evidence for `DK_FOCUS_OUTLINE_REMOVED`.
+- `state-contrast` render check: a story control's text contrast when hovered and focused, next to its resting contrast (WCAG 1.4.3); disabled or faded controls are not judged. Lab only: no static rule to tie it to.
+
 ## [0.14.0] — 2026-12-11
 
 First public release, under the MIT license.

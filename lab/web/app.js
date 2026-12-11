@@ -497,9 +497,9 @@ async function showRun(id) {
     const order = ["fail", "error", "n/a", "pass"];
     const checks = [...(run.checks || [])].sort((x, y) => order.indexOf(x.status) - order.indexOf(y.status));
     $("check-rows").replaceChildren(...checks.map((c) => el("tr", { class: `check-${c.status}` },
-      el("td", {}, el("code", { text: c.check }), el("span", { class: "rule-ref", text: ` ${c.rule_id}` })),
+      el("td", {}, el("code", { text: c.check }), el("span", { class: "rule-ref", text: ` ${c.rule_id || "no static rule"}` })),
       el("td", {}, el("code", { text: routeLabel(c.route) })),
-      el("td", { text: [c.viewport, c.theme].filter(Boolean).join(" · ") }),
+      el("td", { text: [c.viewport, c.theme, c.state].filter(Boolean).join(" · ") }),
       el("td", {}, el("span", { class: "result", text: c.status })),
       el("td", {}, el("span", { text: c.detail || "" }),
         (c.items || []).length ? el("ul", { class: "items" }, ...c.items.map((i) => el("li", {}, el("code", { text: i })))) : null))));

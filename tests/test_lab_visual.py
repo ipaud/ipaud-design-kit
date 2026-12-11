@@ -152,8 +152,47 @@ SITE = """<!doctype html><html><head><meta name="viewport" content="width=device
 <body><h1>%s</h1><button class="btn">Buy</button><div class="spin"></div><div class="wide"></div><p class="tiny">x</p></body></html>"""
 
 
+# Seven focus indicators: a pale outline (fails 3:1) and a blue ring with a white offset
+# (passes) are measured. Not measurable: a background tint only, an outline over a
+# gradient, the browser's default ring, a soft glow, and a field whose pale ring is
+# there at rest (focus only changes its border).
+FOCUS_SITE = """<!doctype html><html><head><style>
+body{background:#fff} button,a{display:inline-block;margin:8px}
+.pale:focus{outline:2px solid #ddd}
+.ring:focus{outline:none;box-shadow:0 0 0 2px #fff,0 0 0 4px #2563eb}
+.tint:focus{outline:none;background:#ffe}
+.img{background-image:linear-gradient(#000,#333);padding:8px} .over:focus{outline:2px solid #fff}
+.glow:focus{outline:none;box-shadow:0 0 8px 2px #ddd}
+.field{box-shadow:0 0 0 1px #ccc;border:1px solid #999} .field:focus{outline:none;border-color:#00f}
+</style></head><body><button class="pale">One</button><a class="ring" href="#x">Two</a>
+<button class="tint">Three</button><div class="img"><button class="over">Four</button></div>
+<button class="plain">Five</button><button class="glow">Six</button><input class="field" value="Seven"></body></html>"""
+
+
 @unittest.skipUnless(PLAYWRIGHT, "set IPAUD_TEST_PLAYWRIGHT_DIR to a folder with node_modules/playwright")
 class RealCapture(unittest.TestCase):
+    def test_focus_indicators_are_measured_against_what_is_behind_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site, project = Path(tmp) / "site", Path(tmp) / "app"
+            site.mkdir()
+            project.mkdir()
+            (site / "index.html").write_text(FOCUS_SITE)
+            SimpleHTTPRequestHandler.log_message = lambda *a: None
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(site)))
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                run = visual.capture(project, {"base_url": f"http://127.0.0.1:{srv.server_address[1]}", "routes": ["/"],
+                                               "viewports": [1440], "themes": ["light"]}, PLAYWRIGHT, None)
+                fc = next(c for c in run["checks"] if c["check"] == "focus-contrast")
+                self.assertEqual((fc["status"], fc["rule_id"]), ("fail", "DK_FOCUS_OUTLINE_REMOVED"))
+                self.assertEqual(fc["items"], ["button.pale outline 1.4:1"])
+                self.assertEqual(fc["targets"][0]["classes"], ["pale"])
+                self.assertIn("2 focus indicators measured", fc["detail"])
+                self.assertIn("5 not measurable", fc["detail"])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
     def test_checks_find_planted_defects_and_diff_sees_a_change(self):
         with tempfile.TemporaryDirectory() as tmp:
             site, project = Path(tmp) / "site", Path(tmp) / "app"

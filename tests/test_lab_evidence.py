@@ -80,6 +80,13 @@ class Build(unittest.TestCase):
         self.assertEqual(r["findings"][0]["path"], "src/app.css")
         self.assertFalse(r["findings"][0]["stale"])
 
+    def test_focus_contrast_shares_the_focus_rule(self):
+        run = {**self.run, "checks": [check("DK_FOCUS_OUTLINE_REMOVED", "focus-visible", "pass"),
+                                      check("DK_FOCUS_OUTLINE_REMOVED", "focus-contrast", "fail", [target("pale")])]}
+        r = evidence.build(self.project, {"findings": [finding("DK_FOCUS_OUTLINE_REMOVED", 3)]}, run, None)
+        self.assertEqual(r["rules"]["DK_FOCUS_OUTLINE_REMOVED"]["check"], "focus-contrast/focus-visible")
+        self.assertEqual((r["findings"][0]["status"], r["findings"][0]["reason"]), ("reproduced", "focus-contrast failed 1 of 2 times"))
+
     def test_no_run_means_untested_and_old_run_means_stale(self):
         scan = {"findings": [finding("DK_FOCUS_OUTLINE_REMOVED", 3)]}
         self.assertEqual(evidence.build(self.project, scan, None, None)["findings"][0]["status"], "untested")

@@ -49,7 +49,7 @@ AKOS_MAX_BYTES = 9 * 1024 * 1024  # AKOS refuses a whole evidence file over 10 M
 RENDER_CHECKS = {
     "DK_FIXED_WIDTH_OVERFLOW": "overflow",
     "DK_TINY_TEXT": "tiny-text",
-    "DK_FOCUS_OUTLINE_REMOVED": "focus-visible",
+    "DK_FOCUS_OUTLINE_REMOVED": "focus-visible",  # and focus-contrast (indicator against what is behind it)
     "DK_MOTION_NO_REDUCED_MOTION": "reduced-motion",
     "DK_TRANSITION_ALL": "transition-all",
     "DK_GRADIENT_TEXT": "gradient-text",
@@ -281,7 +281,9 @@ def build(project: Path, scan: dict, run: dict | None, motion_rec: dict | None, 
     rules = {}
     for rule, checks in by_rule.items():
         status = "untested" if not checks else "reproduced" if any(c["status"] == "fail" for c in checks) else "not_reproduced"
-        rules[rule] = {"check": RENDER_CHECKS[rule], "status": status, "tested": len(checks),
+        # Named after the checks that ran (focus-visible and focus-contrast share a rule).
+        names = sorted({c["check"] for c in checks if c["check"]})
+        rules[rule] = {"check": "/".join(names) or RENDER_CHECKS[rule], "status": status, "tested": len(checks),
                        "failed": sum(c["status"] == "fail" for c in checks),
                        "routes": sorted({c["route"] for c in checks})[:20]}
     sources = Sources(project)
@@ -313,7 +315,8 @@ def build(project: Path, scan: dict, run: dict | None, motion_rec: dict | None, 
         else:
             by_story = _story_matches(rel, failing_stories[f["rule_id"]])
             entry["matched_by"] = (by_story + _matches(text, indexes[f["rule_id"]]))[:MAX_MATCHES]
-            reason = f"{rule['check']} failed {rule['failed']} of {rule['tested']} times"
+            failing = "/".join(sorted({c["check"] for c in by_rule[f["rule_id"]] if c["status"] == "fail"}))
+            reason = f"{failing} failed {rule['failed']} of {rule['tested']} times"
             if by_story:
                 reason += f", in story {', '.join(m['story'] for m in by_story[:3])} of this component"
             entry.update(status="matched" if entry["matched_by"] else "reproduced", reason=_text(reason))
