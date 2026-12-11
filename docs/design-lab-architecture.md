@@ -222,6 +222,15 @@ The file (`schema: ipaud-lab-evidence/1`) carries the run and motion comparison 
 
 Not built: tying elements to findings by source maps (the match is by name).
 
+## What 0.15 built: contrast in focus and hover states
+
+| Check | Where | Measures | Rule |
+|---|---|---|---|
+| `focus-contrast` | pages and stories, widest viewport, first theme, during the Tab walk of `focus-visible` | what focus itself adds: an outline (at least 1px) that focus changed, or else the widest outer `box-shadow` ring (no offset, no blur) that focus changed, against the solid colour behind it; fails under 3:1 (WCAG 1.4.11) | `DK_FOCUS_OUTLINE_REMOVED`, so it joins the evidence and AKOS's `observed` |
+| `state-contrast` | story state shots (hover, focus) | the control's text colour against its own background composited over what is behind it, in that state and at rest; 4.5:1, or 3:1 for large text (WCAG 1.4.3). Disabled controls (exempt) and controls faded by `opacity` are not judged | none: shown in the Lab only, ignored by the evidence |
+
+*Not measurable*, never a pass: indicators drawn only by a background, border or text change; a ring or outline that is already there at rest; the browser's default ring (`outline-style: auto`, painted in two tones); soft or offset shadows; anything over an image or gradient. A ring with a white offset is measured by its coloured outer band. Not measured: indicator area and thickness (WCAG 2.4.13), the dark theme and other viewports (the Tab walk runs at the widest viewport in the first theme), states on pages other than focus, and text inside child elements with their own colour.
+
 ## What 0.14 built: story themes, args and interaction states
 
 Three optional fields in the Storybook form, all checked by `components.py` before the browser starts:

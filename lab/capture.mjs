@@ -267,9 +267,92 @@ async function reducedTransparency(page, panels) {
   }
 }
 
+// Contrast of one control in its current state: its text against its own
+// background (WCAG 1.4.3) and, when asked, its focus indicator (outline, else the
+// widest box-shadow ring) against what is behind it (1.4.11, 3:1). Serialized
+// alone into the page, so the colour helpers repeat designChecks'.
+// ponytail: copied, not shared; sharing source would need eval, which page CSPs can block.
+function stateContrast(el, { indicator }) {
+  const ctx = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+  const rgba = (c) => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = "rgba(0, 0, 0, 0)";
+    ctx.fillStyle = c;
+    ctx.fillRect(0, 0, 1, 1);
+    const d = ctx.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2], d[3] / 255];
+  };
+  const over = (fg, bg) => [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3]));
+  const lum = (c) => {
+    const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  const cs = getComputedStyle(document.documentElement).colorScheme;
+  const dark = /\bdark\b/.test(cs) && (!/\blight\b/.test(cs) || matchMedia("(prefers-color-scheme: dark)").matches);
+  const canvasBg = dark ? [18, 18, 18] : [255, 255, 255];
+  const backdrop = (node) => {
+    const layers = [];
+    for (let p = node.parentElement; p; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (s.backgroundImage !== "none") return null;
+      const c = rgba(s.backgroundColor);
+      if (c[3] > 0) layers.push(c);
+      if (c[3] >= 1) break;
+    }
+    return layers.reverse().reduce((bg, c) => over(c, bg), canvasBg);
+  };
+  const s = getComputedStyle(el);
+  const behind = backdrop(el);
+  const own = rgba(s.backgroundColor);
+  const surface = s.backgroundImage !== "none" || !behind ? null : own[3] > 0 ? over(own, behind) : behind;
+  const size = parseFloat(s.fontSize);
+  const needed = size >= 24 || (size >= 18.66 && Number(s.fontWeight) >= 700) ? 3 : 4.5;
+  // WCAG 1.4.3 exempts disabled controls; opacity is not composited here, so a faded
+  // control is not judged rather than passed.
+  let faded = false;
+  for (let p = el; p; p = p.parentElement) if (parseFloat(getComputedStyle(p).opacity) < 1) faded = true;
+  const disabled = el.disabled === true || el.getAttribute("aria-disabled") === "true";
+  const textWhy = disabled ? "disabled" : faded ? "faded by opacity" : !(el.innerText && el.innerText.trim()) ? "no text"
+    : !surface ? "an image or gradient behind it" : "";
+  const text = textWhy ? null : { ratio: ratio(over(rgba(s.color), surface), surface), needed };
+  // Only what focus itself changed is the indicator: a resting ring or border is not.
+  let ring = null;
+  let why = "focus changes no outline or ring";
+  if (indicator) {
+    const outlined = s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 1 && rgba(s.outlineColor)[3] > 0;
+    if (indicator.outline && outlined && s.outlineStyle === "auto") {
+      why = "the browser's default ring";  // painted in two tones, not as its computed colour
+    } else if (indicator.outline && outlined) {
+      ring = { kind: "outline", color: rgba(s.outlineColor), bg: parseFloat(s.outlineOffset) < 0 ? surface : behind };
+    } else if (indicator.shadow && s.boxShadow !== "none") {
+      // Computed shadows read "rgb(…) 0px 0px 0px 4px[ inset]": a ring has no offset or blur;
+      // the indicator is the widest outer spread.
+      for (const part of s.boxShadow.split(/,(?![^(]*\))/)) {
+        const color = (part.trim().match(/^[a-z-]+\([^)]*\)|^#\w+|^[a-z]+/i) || [])[0];
+        const [x = 0, y = 0, blur = 0, spread = 0] = (part.match(/-?[\d.]+px/g) || []).map(parseFloat);
+        if (!color || /\binset\b/.test(part) || spread < 1 || rgba(color)[3] === 0) continue;
+        if (x || y || blur > 1) { why = "a soft or offset shadow"; continue; }
+        if (!ring || spread > ring.spread) ring = { kind: "ring", color: rgba(color), bg: behind, spread };
+      }
+    }
+  }
+  const label = `${el.tagName.toLowerCase()}${el.id ? `#${el.id.slice(0, 100)}` : ""}${[...el.classList].slice(0, 2).map((c) => `.${c.slice(0, 100)}`).join("")}`;
+  return {
+    label, target: { tag: el.tagName.toLowerCase(), id: el.id.slice(0, 100), classes: [...el.classList].slice(0, 12).map((c) => c.slice(0, 100)) },
+    text, textWhy,
+    indicator: !indicator ? null : !ring ? { unmeasured: why } : !ring.bg ? { unmeasured: "image or gradient behind" }
+      : { kind: ring.kind, ratio: ratio(over(ring.color, ring.bg), ring.bg) },
+  };
+}
+
+const fmt = (n) => `${n.toFixed(1)}:1`;
+const INDICATOR_RATIO = 3;
+
 async function focusCheck(page) {
   const missing = [];
   const targets = [];
+  const contrast = { measured: 0, unmeasured: 0, items: [], targets: [], count: 0 };
   let visited = 0;
   for (let i = 0; i < MAX_TABS; i++) {
     await page.keyboard.press("Tab");
@@ -281,13 +364,17 @@ async function focusCheck(page) {
         return [s.outlineStyle, s.outlineWidth, s.outlineColor, s.boxShadow, s.borderColor, s.backgroundColor,
           s.color, s.textDecorationLine].join("|");
       };
+      const ring = () => { const s = getComputedStyle(el); return [[s.outlineStyle, s.outlineWidth, s.outlineColor, s.outlineOffset].join("|"), s.boxShadow]; };
       const focused = sig();
+      const [outlineOn, shadowOn] = ring();
       el.blur();
       const blurred = sig();
+      const [outlineOff, shadowOff] = ring();
       el.focus({ preventScroll: true });
       const id = el.id ? `#${el.id}` : "";
       const cls = [...el.classList].slice(0, 2).map((c) => `.${c}`).join("");
       return { selector: `${el.tagName.toLowerCase()}${id}${cls}`, visible: focused !== blurred,
+        outlineChanged: outlineOn !== outlineOff, shadowChanged: shadowOn !== shadowOff,
         target: { tag: el.tagName.toLowerCase(), id: el.id.slice(0, 100), classes: [...el.classList].slice(0, 12).map((c) => c.slice(0, 100)) } };
     });
     if (!r) break;
@@ -295,9 +382,24 @@ async function focusCheck(page) {
     if (!r.visible) {
       missing.push(r.selector);
       targets.push(r.target);
+      continue;
+    }
+    const handle = await page.evaluateHandle(() => document.activeElement);
+    const m = await handle.evaluate(stateContrast, { indicator: { outline: r.outlineChanged, shadow: r.shadowChanged } })
+      .finally(() => handle.dispose());
+    if (m.indicator.ratio === undefined) {
+      contrast.unmeasured++;
+    } else {
+      contrast.measured++;
+      if (m.indicator.ratio < INDICATOR_RATIO) {
+        contrast.count++;
+        if (contrast.items.length < SAMPLE) contrast.items.push(`${m.label} ${m.indicator.kind} ${fmt(m.indicator.ratio)}`);
+        if (contrast.targets.length < MAX_TARGETS) contrast.targets.push(m.target);
+      }
     }
   }
-  return { visited, items: [...new Set(missing)].slice(0, SAMPLE), count: missing.length, targets: targets.slice(0, MAX_TARGETS) };
+  return { visited, items: [...new Set(missing)].slice(0, SAMPLE), count: missing.length, targets: targets.slice(0, MAX_TARGETS),
+    contrast };
 }
 
 // Every element that animates or transitions, with its computed timing.
@@ -465,6 +567,7 @@ async function stateShots(page, route, width, theme, result) {
       if (!control) {
         Object.assign(shot, { status: "skipped", note: `no visible control to ${state}` });
       } else {
+        const rest = await control.evaluate(stateContrast, { indicator: false });
         if (state === "focus") {
           await page.keyboard.press("Tab");  // keyboard focus: what :focus-visible styles
           const onControl = await control.evaluate((el) => el === document.activeElement || el.contains(document.activeElement));
@@ -474,6 +577,18 @@ async function stateShots(page, route, width, theme, result) {
         }
         await page.waitForTimeout(SETTLE_MS);
         await shoot(page, join(job.out_dir, "shots", name), width, shot);
+        const now = await control.evaluate(stateContrast, { indicator: false }).catch(() => null);
+        // The story re-rendered under us: keep the shot, drop the check.
+        if (now) {
+          const t = now.text;
+          const verb = state === "focus" ? "focused" : "hovered";
+          result.checks.push({ route, viewport: width, theme, state, check: "state-contrast", rule_id: null,
+            status: !t ? "n/a" : t.ratio < t.needed ? "fail" : "pass",
+            detail: !t ? `${now.label} not judged when ${verb}: ${now.textWhy}`
+              : `${now.label} text ${fmt(t.ratio)} when ${verb}${rest.text ? `, ${fmt(rest.text.ratio)} at rest` : ""} (needs ${t.needed}:1)`,
+            items: t && t.ratio < t.needed ? [`${now.label} ${fmt(t.ratio)}`] : [],
+            targets: t && t.ratio < t.needed ? [now.target] : [] });
+        }
       }
     } catch (err) {
       // A control that cannot be hovered or focused (an overlay, a moving target) is a
@@ -556,6 +671,13 @@ async function captureMode(b, result) {
               status: f.count ? "fail" : f.visited ? "pass" : "n/a",
               detail: `${f.visited} elements reached with Tab; ${f.count} show no visible change on focus`, items: f.items,
               targets: f.targets });
+            const fc = f.contrast;
+            result.checks.push({ ...base, check: "focus-contrast", rule_id: "DK_FOCUS_OUTLINE_REMOVED",
+              status: fc.count ? "fail" : fc.measured ? "pass" : "n/a",
+              detail: `${count(fc.measured, "focus indicator", "focus indicators")} measured against what is behind them; ` +
+                `${fc.count} below ${INDICATOR_RATIO}:1${fc.unmeasured ? `; ${fc.unmeasured} not measurable (no outline or ring added on focus, ` +
+                "the browser's default ring, a soft or offset shadow, or an image behind)" : ""}`,
+              items: fc.items, targets: fc.targets });
           }
         } catch (err) {
           Object.assign(shot, { status: "error", error: errorText(err) });

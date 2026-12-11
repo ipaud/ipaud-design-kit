@@ -23,7 +23,7 @@ Last reviewed: 2026-12-11.
 
 ## Later
 
-- Component Lab, next: render checks in interaction states (contrast on hover and focus), per-story args, play functions; a harness for projects without Storybook. Comparing two design profiles once profiles carry token sets.
+- Component Lab, next: per-story args, play functions, focus-indicator area (WCAG 2.4.13) and state contrast on pages; a harness for projects without Storybook. Comparing two design profiles once profiles carry token sets.
 - Run the Component Lab against a real project's Storybook (tested on a simulated preview so far).
 
 ## Won't do now

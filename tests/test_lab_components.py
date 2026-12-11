@@ -31,7 +31,7 @@ INDEX = {"v": 5, "entries": {
 # Storybook's preview adds sb-show-main once a story renders, sb-show-errordisplay when it throws.
 # Like Storybook, it reads ?globals=theme:dark and ?args=label:Some+text from the URL.
 IFRAME = """<!doctype html><html><head><style>
-.btn { background: #eee; } .btn:hover { background: #f00; } .btn:focus-visible { outline: 4px solid #00f; }
+.btn { background: #eee; } .btn:hover { background: #f00; color: #f66; } .btn:focus-visible { outline: 4px solid #00f; }
 </style></head><body><div id="storybook-root"></div>
 <div id="error-message"></div>
 <script>
@@ -48,6 +48,7 @@ setTimeout(() => {
     b.className = id === "card--glass" ? "card" : "btn";
     b.style.transition = "all .2s";
     b.textContent = label || "Story " + id;
+    if (/(?:^|;)disabled:!true/.test(q.get("args") || "")) b.disabled = true;
     document.getElementById("storybook-root").append(b);
     document.body.classList.add("sb-show-main");
   }
@@ -296,6 +297,14 @@ class RealStorybookCapture(unittest.TestCase):
             self.assertNotEqual(png(plain), png(f"{stem}__light__focus.png"))
             self.assertNotEqual(png(plain), png(f"{stem}__light__hover.png"))
             self.assertNotEqual(png(f"{stem}__light__focus.png"), png(f"{stem}__light__hover.png"))
+            # Text contrast in each state: the hover colours fail, focus keeps them.
+            sc = {(ch["route"], ch["state"]): ch for ch in run["checks"] if ch["check"] == "state-contrast"}
+            self.assertEqual(len(sc), 4)  # two routes x focus and hover
+            route = shots[plain]["route"]
+            self.assertEqual((sc[(route, "hover")]["status"], sc[(route, "focus")]["status"]), ("fail", "pass"))
+            self.assertIsNone(sc[(route, "hover")]["rule_id"])
+            self.assertRegex(sc[(route, "hover")]["detail"], r"text 1\.\d:1 when hovered, \d+\.\d:1 at rest \(needs 4\.5:1\)")
+            self.assertEqual(next(ch["status"] for ch in run["checks"] if ch["check"] == "focus-contrast"), "pass")
             # The args shot is its own route, with its own name.
             with_args = next(n for n, s in shots.items() if "args" in s["route"] and s["theme"] == "light" and not s.get("state"))
             self.assertNotEqual(png(plain), png(with_args))
@@ -304,6 +313,14 @@ class RealStorybookCapture(unittest.TestCase):
                              ("label:A much longer label", "theme", ["focus", "hover"]))
             visual.approve(project, run["id"], "components")
             self.assertEqual(len(visual.baseline(project, "components")["shots"]), 8)
+            # A disabled control is not judged for text contrast (WCAG 1.4.3 exempts it).
+            run = components.capture(project, {"base_url": f"http://127.0.0.1:{srv.server_address[1]}",
+                                               "stories": ["button--primary"], "args": "disabled: !true", "states": ["focus"],
+                                               "viewports": [390], "themes": ["light"]}, PLAYWRIGHT, None)
+            sc = {ch["route"]: ch for ch in run["checks"] if ch["check"] == "state-contrast"}
+            disabled = next(ch for r, ch in sc.items() if "args" in r)
+            self.assertEqual(disabled["status"], "n/a")
+            self.assertTrue(disabled["detail"].endswith("disabled"), disabled["detail"])
             # No control to hover: a skipped state with a note, and the run stays ok.
             run = components.capture(project, {"base_url": f"http://127.0.0.1:{srv.server_address[1]}",
                                                "stories": ["card--glass"], "states": ["hover"], "viewports": [390],
