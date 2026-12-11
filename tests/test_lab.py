@@ -349,6 +349,32 @@ class LabServer(unittest.TestCase):
                 res, _ = self.request("POST", "/api/export/preview", {**body, **bad})
                 self.assertEqual(res.status, 400)
 
+    def test_stories_and_space_endpoints(self):
+        from test_lab_components import fake_storybook
+        with tempfile.TemporaryDirectory() as sb:
+            srv = fake_storybook(Path(sb))
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+            res, data = self.request("POST", "/api/components/stories",
+                                     {"base_url": f"http://127.0.0.1:{srv.server_address[1]}"})
+            self.assertEqual(res.status, 200, data)
+            self.assertEqual(len(json.loads(data)["stories"]), 3)
+            for _ in range(2):
+                self.lab.fetches.acquire()
+            res, _ = self.request("POST", "/api/components/stories", {"base_url": "http://127.0.0.1:1"})
+            self.assertEqual(res.status, 429)
+            for _ in range(2):
+                self.lab.fetches.release()
+        res, data = self.request("GET", "/api/components")
+        v = json.loads(data)
+        self.assertEqual((v["runs"], v["baseline"], v["stories"]), ([], None, []))
+        res, _ = self.request("POST", "/api/components/approve", {"run_id": "nope", "confirm": True})
+        self.assertEqual(res.status, 400)
+        res, _ = self.request("POST", "/api/components/capture", {"base_url": "http://localhost:6006", "stories": ["../x"]})
+        self.assertEqual(res.status, 400)
+        res, _ = self.request("GET", "/api/other/runs/x")
+        self.assertEqual(res.status, 404)
+
     def test_odd_review_json_shows_as_corrupt(self):
         bad = self.project / ".akos" / "reviews" / "20261203T100000Z-ux-cc33"
         bad.mkdir()

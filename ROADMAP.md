@@ -2,12 +2,13 @@
 
 Last reviewed: 2026-12-11.
 
-## Now (0.11.0, local branch `feat/akos-bridge`)
+## Now (0.12.0, local branch `feat/akos-bridge`)
 
 - AKOS bridge and standalone runner; all 12 v0.2 rules ported to the AKOS contract; 35 benchmark cases; design profiles contract.
 - Design Lab phases 1-2: Audit Viewer (scan JSON, AKOS review history) and Tokens Studio with `tokens.css` / `DESIGN.md` exports (`lab/`).
 - Design Lab phase 3: capture with the user's own Playwright, render checks for four floor rules, visual regression against an approved baseline.
 - Rendered evidence: render checks and the motion comparison tied to static findings (`matched`, `reproduced`, `not_reproduced`, `untested`) in the Audit view and `.ipaud/lab/evidence.json`.
+- Component Lab: the Visual tab captures Storybook stories (index from the user's running Storybook) with the same checks and regression, in their own baseline.
 - Token export follows the project's dark convention (`.dark`, `[data-*="dark"]`, media query only) and can write a Tailwind v3 theme extension that points at the variables.
 - AKOS reads the rendered evidence: `evidence.json` follows AKOS's external evidence contract and `scan.py --evidence` passes it to `akos rules run`, which attaches it as `observed` without re-scoring (AKOS branch `feat/external-rule-roots`, ADR 0002).
 - Render checks for five more rules (transition-all, gradient-text, glass-contrast with reduced transparency, radius and shadow scales), feeding the same evidence file.
@@ -23,7 +24,8 @@ Last reviewed: 2026-12-11.
 
 ## Later
 
-- Component Lab (framework-specific mounting); comparing two design profiles once profiles carry token sets.
+- Component Lab, next: Storybook toolbar globals for themes, story args and interaction states; component runs in `evidence.json`; a harness for projects without Storybook. Comparing two design profiles once profiles carry token sets.
+- Run the Component Lab against a real project's Storybook (tested on a simulated preview so far).
 
 ## Won't do now
 

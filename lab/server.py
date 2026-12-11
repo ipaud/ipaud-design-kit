@@ -38,6 +38,7 @@ import evidence  # noqa: E402
 import motion  # noqa: E402
 import tokens as tk  # noqa: E402
 import visual  # noqa: E402
+import components  # noqa: E402
 from standalone import parse_registry  # noqa: E402
 
 STATIC = {"/app.js": ("app.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
@@ -51,6 +52,7 @@ HEADERS = {
 MAX_BODY = 4 * 1024 * 1024
 MAX_REPORT = 1024 * 1024
 SCAN_TIMEOUT = 600
+SPACE_OF = {"visual": "", "components": "components"}  # URL segment -> capture space
 REVIEW_FILES = ("report.md", "report.json", "metadata.json")
 STAGING = ".tmp-review-"
 
@@ -132,11 +134,14 @@ class Lab:
         self.token = secrets.token_urlsafe(32)
         self.scan_lock = threading.Lock()
         self.capture_lock = threading.Lock()
+        self.fetches = threading.BoundedSemaphore(2)  # story-index loads at once
 
-    def visual(self) -> dict:
+    def visual(self, space: str = "") -> dict:
+        job = visual.saved_job(self.project, space)
+        extra = {"stories": components.saved_stories(job)} if space == components.SPACE else {}
         return {**visual.status(self.project, self.playwright_dir, self.node),
-                "job": visual.saved_job(self.project), "runs": visual.list_runs(self.project),
-                "baseline": visual.baseline(self.project)}
+                "job": job, "runs": visual.list_runs(self.project, space),
+                "baseline": visual.baseline(self.project, space), **extra}
 
     def _exclusive(self, fn, *args):
         # Capture and approve both write .ipaud/lab: one at a time.
@@ -150,8 +155,11 @@ class Lab:
     def capture(self, body: dict) -> dict:
         return self._exclusive(visual.capture, self.project, body, self.playwright_dir, self.node)
 
-    def approve(self, run_id: str) -> dict:
-        return self._exclusive(visual.approve, self.project, run_id)
+    def approve(self, run_id: str, space: str = "") -> dict:
+        return self._exclusive(visual.approve, self.project, run_id, space)
+
+    def capture_stories(self, body: dict) -> dict:
+        return self._exclusive(components.capture, self.project, body, self.playwright_dir, self.node)
 
     def motion_render(self, body: dict) -> dict:
         return self._exclusive(motion.render, self.project, body, self.playwright_dir, self.node)
@@ -269,15 +277,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, review) if review else self._json(404, {"error": "no such review"})
             if path == "/api/tokens":
                 return self._json(200, tk.extract(self.lab.project))
-            if path == "/api/visual":
-                return self._json(200, self.lab.visual())
-            m = re.fullmatch(r"/api/visual/runs/([A-Za-z0-9-]{1,40})", path)
+            # /api/visual/... is the pages space, /api/components/... the Storybook one.
+            m = re.fullmatch(r"/api/(visual|components)", path)
             if m:
-                run = visual.read_run(self.lab.project, m.group(1))
+                return self._json(200, self.lab.visual(SPACE_OF[m.group(1)]))
+            m = re.fullmatch(r"/api/(visual|components)/runs/([A-Za-z0-9-]{1,40})", path)
+            if m:
+                run = visual.read_run(self.lab.project, m.group(2), SPACE_OF[m.group(1)])
                 return self._json(200, run) if run else self._json(404, {"error": "no such run"})
-            m = re.fullmatch(r"/api/visual/image/([A-Za-z0-9-]{1,40})/(shots|diff)/([A-Za-z0-9_.-]{1,120})", path)
+            m = re.fullmatch(r"/api/(visual|components)/image/([A-Za-z0-9-]{1,40})/(shots|diff)/([A-Za-z0-9_.-]{1,120})", path)
             if m:
-                return self._png(visual.image_path(self.lab.project, *m.groups()))
+                return self._png(visual.image_path(self.lab.project, *m.group(2, 3, 4), SPACE_OF[m.group(1)]))
             if path == "/api/motion":
                 return self._json(200, {**motion.inventory(self.lab.project),
                                         "rendered": motion.last_render(self.lab.project)})
@@ -323,10 +333,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, self.lab.export(body, write=True))
             if self.path == "/api/visual/capture":
                 return self._json(200, self.lab.capture(body))
-            if self.path == "/api/visual/approve":
+            if self.path == "/api/components/stories":
+                if not self.lab.fetches.acquire(blocking=False):
+                    return self._json(429, {"error": "a story index is already loading"})
+                try:
+                    return self._json(200, components.stories(body))
+                finally:
+                    self.lab.fetches.release()
+            if self.path == "/api/components/capture":
+                return self._json(200, self.lab.capture_stories(body))
+            m = re.fullmatch(r"/api/(visual|components)/approve", self.path)
+            if m:
                 if body.get("confirm") is not True:
                     raise visual.CaptureError("confirm must be true")
-                return self._json(200, self.lab.approve(str(body.get("run_id", ""))))
+                return self._json(200, self.lab.approve(str(body.get("run_id", "")), SPACE_OF[m.group(1)]))
             if self.path == "/api/motion/render":
                 return self._json(200, self.lab.motion_render(body))
             if self.path == "/api/compare":

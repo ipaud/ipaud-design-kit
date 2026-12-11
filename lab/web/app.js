@@ -6,7 +6,9 @@ const TOKEN = document.querySelector('meta[name="lab-token"]').content;
 const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
 const ROLES = ["color", "radius", "shadow", "space", "font", "size", "motion", "other"];
 const $ = (id) => document.getElementById(id);
-const state = { project: "", scan: null, tokens: [], original: "", role: "", reviews: [], preview: null };
+const state = { project: "", scan: null, tokens: [], original: "", role: "", reviews: [], preview: null,
+  space: "visual", jobShown: {}, stories: [], picked: new Set() };
+const MAX_STORIES_PER_CAPTURE = 30;
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -423,18 +425,29 @@ for (const input of document.querySelectorAll('input[name="target"], #css-path, 
 
 // --- visual ---------------------------------------------------------------
 
+// The Visual tab captures pages (/api/visual) or Storybook stories (/api/components),
+// each with its own runs and baseline.
+const storyOf = (route) => (/[?&]id=([^&]+)/.exec(route || "") || [])[1];
+const routeLabel = (route) => (state.space === "components" && storyOf(route)) || route || "";
+
 async function loadVisual(selectId) {
   try {
-    const v = await api("/api/visual");
+    const v = await api(`/api/${state.space}`);
     state.visual = v;
     $("visual-pending").hidden = v.available;
     $("visual-hint").textContent = v.hint || "";
     $("capture").disabled = !v.available;
     $("pw-info").textContent = v.available ? `Playwright from ${v.playwright_from} · node ${v.node}` : "";
-    if (v.job && !state.jobShown) {
-      state.jobShown = true;
-      $("cap-base").value = v.job.base_url;
-      $("cap-routes").value = v.job.routes.join("\n");
+    if (v.job && !state.jobShown[state.space]) {
+      state.jobShown[state.space] = true;
+      if (state.space === "components") {
+        $("sb-base").value = v.job.base_url;
+        state.picked = new Set(v.stories || []);
+        renderStories();
+      } else {
+        $("cap-base").value = v.job.base_url;
+        $("cap-routes").value = v.job.routes.join("\n");
+      }
       for (const b of document.querySelectorAll('input[name="vp"]')) b.checked = v.job.viewports.includes(Number(b.value));
       for (const b of document.querySelectorAll('input[name="theme"]')) b.checked = v.job.themes.includes(b.value);
     }
@@ -442,6 +455,9 @@ async function loadVisual(selectId) {
       ? `Baseline: run ${v.baseline.run_id}, approved ${v.baseline.approved_at}, ${v.baseline.shots.length} screenshots.`
       : "No baseline approved yet: the first approved run becomes the reference.";
     $("runs-empty").hidden = v.runs.length > 0;
+    $("runs-empty-text").textContent = state.space === "components"
+      ? "Start Storybook, load its stories, pick up to 30 and capture. Approve a run to make it the stories' baseline; it is separate from the pages' baseline."
+      : "Start your dev server, list the routes to watch, and capture. Approve a run to make it the baseline; later captures are compared with it.";
     $("run-select").replaceChildren(...v.runs.map((r) => el("option", { value: r.id,
       text: `${r.id} · ${r.status}${r.status === "corrupt" ? "" : ` · ${r.shots} shots · ${r.failed_checks} failed checks · ${r.changed} changed`}` })));
     if (v.runs.length) {
@@ -458,7 +474,7 @@ async function loadVisual(selectId) {
 
 async function showRun(id) {
   try {
-    const run = await api(`/api/visual/runs/${encodeURIComponent(id)}`);
+    const run = await api(`/api/${state.space}/runs/${encodeURIComponent(id)}`);
     state.run = run;
     $("run-detail").hidden = false;
     $("approve").disabled = !(run.shots || []).some((s) => s.status === "ok");
@@ -470,7 +486,7 @@ async function showRun(id) {
     const checks = [...(run.checks || [])].sort((x, y) => order.indexOf(x.status) - order.indexOf(y.status));
     $("check-rows").replaceChildren(...checks.map((c) => el("tr", { class: `check-${c.status}` },
       el("td", {}, el("code", { text: c.check }), el("span", { class: "rule-ref", text: ` ${c.rule_id}` })),
-      el("td", {}, el("code", { text: c.route || "" })),
+      el("td", {}, el("code", { text: routeLabel(c.route) })),
       el("td", { text: [c.viewport, c.theme].filter(Boolean).join(" · ") }),
       el("td", {}, el("span", { class: "result", text: c.status })),
       el("td", {}, el("span", { text: c.detail || "" }),
@@ -496,13 +512,15 @@ function renderShots() {
     const d = diffs[s.name] || { status: base ? "not compared" : "no baseline" };
     const enc = encodeURIComponent(s.name);
     const label = d.ratio !== undefined ? `${d.status} · ${(d.ratio * 100).toFixed(2)}% of pixels` : d.status;
+    const imgBase = `/api/${state.space}/image`;
+    const what = routeLabel(s.route);
     const frames = s.status !== "ok" ? [el("p", { class: "shot-error", text: s.error || "capture failed" })] : [
-      el("figure", {}, img(`/api/visual/image/${run.id}/shots/${enc}`, `${s.route} at ${s.viewport}px, ${s.theme}`), el("figcaption", { text: "this run" })),
-      base && base.shots.includes(s.name) ? el("figure", {}, img(`/api/visual/image/baseline/shots/${enc}`, `Baseline of ${s.route}`), el("figcaption", { text: "baseline" })) : null,
-      ["changed", "size-changed"].includes(d.status) ? el("figure", {}, img(`/api/visual/image/${run.id}/diff/${enc}`, `Changed pixels in ${s.route}`), el("figcaption", { text: "difference" })) : null,
+      el("figure", {}, img(`${imgBase}/${run.id}/shots/${enc}`, `${what} at ${s.viewport}px, ${s.theme}`), el("figcaption", { text: "this run" })),
+      base && base.shots.includes(s.name) ? el("figure", {}, img(`${imgBase}/baseline/shots/${enc}`, `Baseline of ${what}`), el("figcaption", { text: "baseline" })) : null,
+      ["changed", "size-changed"].includes(d.status) ? el("figure", {}, img(`${imgBase}/${run.id}/diff/${enc}`, `Changed pixels in ${what}`), el("figcaption", { text: "difference" })) : null,
     ];
     return el("li", { class: `shot diff-${d.status.replace(/\s+/g, "-")}` },
-      el("h3", {}, el("code", { text: s.route }), el("span", { text: ` ${s.viewport}px · ${s.theme}` })),
+      el("h3", {}, el("code", { text: what }), el("span", { text: ` ${s.viewport}px · ${s.theme}` })),
       el("p", { class: "diff-status", text: label }),
       el("div", { class: "frames" }, ...frames));
   }));
@@ -513,18 +531,25 @@ $("changed-only").addEventListener("change", renderShots);
 
 $("capture-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const stories = state.space === "components";
   const body = {
-    base_url: $("cap-base").value.trim(),
-    routes: $("cap-routes").value.split("\n").map((r) => r.trim()).filter(Boolean),
+    base_url: (stories ? $("sb-base") : $("cap-base")).value.trim(),
     viewports: [...document.querySelectorAll('input[name="vp"]:checked')].map((b) => Number(b.value)),
     themes: [...document.querySelectorAll('input[name="theme"]:checked')].map((b) => b.value),
   };
+  if (stories) body.stories = [...state.picked];
+  else body.routes = $("cap-routes").value.split("\n").map((r) => r.trim()).filter(Boolean);
+  const targets = stories ? body.stories.length : body.routes.length;
+  if (!targets) {
+    say(stories ? "Pick at least one story." : "List at least one route.", "error");
+    return;
+  }
   const btn = $("capture");
   btn.disabled = true;
   btn.dataset.busy = "true";
-  say(`Capturing ${body.routes.length * body.viewports.length * body.themes.length} screenshots…`);
+  say(`Capturing ${targets * body.viewports.length * body.themes.length} screenshots…`);
   try {
-    const r = await api("/api/visual/capture", body);
+    const r = await api(stories ? "/api/components/capture" : "/api/visual/capture", body);
     say(r.status === "ok" ? `Captured run ${r.id}.` : `Run ${r.id}: ${r.status}${r.error ? ` (${r.error})` : ""}.`, r.status === "ok" ? "ok" : "error");
     await loadVisual(r.id);
   } catch (err) {
@@ -540,13 +565,62 @@ $("approve").addEventListener("click", async () => {
   const n = (run.shots || []).filter((s) => s.status === "ok").length;
   if (!window.confirm(`Replace the baseline with run ${run.id} (${n} screenshots)? Later captures will be compared with it.`)) return;
   try {
-    const b = await api("/api/visual/approve", { run_id: run.id, confirm: true });
+    const b = await api(`/api/${state.space}/approve`, { run_id: run.id, confirm: true });
     say(`Baseline is now run ${b.run_id}.`, "ok");
     await loadVisual(run.id);
   } catch (err) {
     say(`Approve refused: ${err.message}`, "error");
   }
 });
+
+for (const radio of document.querySelectorAll('input[name="space"]')) {
+  radio.addEventListener("change", () => {
+    state.space = radio.value;
+    $("pages-fields").hidden = state.space !== "visual";
+    $("stories-fields").hidden = state.space !== "components";
+    state.run = null;
+    loadVisual();
+  });
+}
+
+function renderStories() {
+  const q = $("story-filter").value.trim().toLowerCase();
+  const shown = state.stories.filter((s) => !q || `${s.title} ${s.name} ${s.id}`.toLowerCase().includes(q));
+  $("story-list").replaceChildren(el("legend", { text: "Stories" }), ...shown.slice(0, 300).map((s) => {
+    const box = el("input", { type: "checkbox", value: s.id });
+    box.checked = state.picked.has(s.id);
+    box.addEventListener("change", () => {
+      if (box.checked && state.picked.size >= MAX_STORIES_PER_CAPTURE) {
+        box.checked = false;
+        say(`Up to ${MAX_STORIES_PER_CAPTURE} stories per capture.`, "error");
+        return;
+      }
+      if (box.checked) state.picked.add(s.id); else state.picked.delete(s.id);
+      countStories(shown.length);
+    });
+    return el("label", { class: "inline story" }, box, ` ${s.title} / ${s.name}`);
+  }));
+  countStories(shown.length);
+}
+
+function countStories(shown) {
+  if (!state.stories.length) return;
+  $("story-count").textContent = `${state.picked.size} of ${MAX_STORIES_PER_CAPTURE} picked · ${state.stories.length} stories` +
+    `${shown < state.stories.length ? `, ${shown} match the filter` : ""}${shown > 300 ? " (first 300 listed)" : ""}.`;
+}
+
+$("load-stories").addEventListener("click", (e) => busy(e.target, async () => {
+  try {
+    const r = await api("/api/components/stories", { base_url: $("sb-base").value.trim() });
+    state.stories = r.stories;
+    $("story-filter").disabled = false;
+    renderStories();
+    say(`${r.stories.length} stories from ${r.base_url}${r.index}${r.truncated ? " (list cut at 2000)" : ""}.`, "ok");
+  } catch (err) {
+    say(`Stories unavailable: ${err.message}`, "error");
+  }
+}));
+$("story-filter").addEventListener("input", renderStories);
 
 // --- shared: the dev server and routes set in the Visual tab -------------
 

@@ -39,7 +39,7 @@ design-lab/
 
 1. Audit Viewer (reads existing JSON; no new capability, proves the shell). **Built in 0.5.**
 2. Token model + CSS variables exporter + DESIGN.md exporter. **Built in 0.5.**
-3. Playwright capture → Visual Regression and Component Lab. **Capture, render checks and Visual Regression built in 0.6; Component Lab not yet** (it needs a way to mount the project's components in isolation, which is framework-specific).
+3. Playwright capture → Visual Regression and Component Lab. **Capture, render checks and Visual Regression built in 0.6; Component Lab in 0.12, through the project's own Storybook** (it needs a way to mount the project's components in isolation, which is framework-specific).
 4. Style Comparator and Motion Lab. **Built in 0.7** (the comparator renders routes, not isolated components, until Component Lab exists).
 
 Playwright is installed only by the user (`npx playwright install` with approval); the Lab detects it and degrades to "visual verification pending" without it.
@@ -221,6 +221,26 @@ The file (`schema: ipaud-lab-evidence/1`) carries the run and motion comparison 
 | `/api/evidence` | POST | `{scan, run_id?}`: builds and saves the evidence (capture lock, Lab token) |
 
 Not built: tying elements to findings by source maps (the match is by name).
+
+## What 0.12 built: Component Lab (Storybook)
+
+```
+lab/
+  components.py   story index from the user's Storybook; stories -> capture routes
+```
+
+Mounting components needs the project's own build, providers and fixtures, which differ by framework. The Lab borrows the harness the project already has: its running Storybook. The Visual tab switches between **Pages** and **Storybook stories**. Stories are listed from Storybook's `index.json` (7+) or `stories.json` (6); docs entries are skipped. Up to 30 chosen stories are captured as `/iframe.html?id=<story>&viewMode=story`, with the same viewports, themes, render checks and visual regression as pages, and before each shot the capture waits for the preview to mark the story rendered (`sb-show-main`). Chosen ids are checked against the index before the browser starts, so a wrong address or a missing story fails at once. A story that throws is a shot error with Storybook's message; one that never marks itself rendered fails at the 30 s navigation timeout. React, Vue, Svelte and the rest render the same way.
+
+| Security | How |
+|---|---|
+| Index fetch | Python, `localhost`, `127.0.0.1` or `[::1]` only, no proxy, redirects refused, 5 MB cap, 5 s per read and 10 s in total, two index loads at a time, at most 2,000 stories, names stripped of control characters |
+| Story ids | `[a-z0-9][a-z0-9-]*` only (Storybook's sanitized ids), so a route cannot carry anything else |
+| Files | `.ipaud/lab/components/` (runs, baseline, last job), separate from the pages' baseline; a linked folder is refused |
+| Browser | the same locked Chromium as page captures: the stories run the project's code, as the dev server does |
+
+Themes use `prefers-color-scheme` emulation; a Storybook that switches themes through a toolbar global is not driven yet. Rendered evidence (`evidence.json`) still reads page runs only. Verified against a simulated Storybook preview (its index and body classes) in the tests, not yet against a real project's Storybook.
+
+Not built: a harness for projects without Storybook, story args or toolbar globals, interaction states (hover, open), component runs in the evidence file.
 
 ## What 0.10 built: AKOS reads the evidence
 

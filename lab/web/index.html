@@ -168,8 +168,24 @@
       <form class="capture" id="capture-form">
         <h2>Capture</h2>
         <p class="fineprint" id="pw-info"></p>
-        <label>Dev server <input id="cap-base" type="url" value="http://localhost:3000" required></label>
-        <label>Routes, one per line <textarea id="cap-routes" rows="3" required>/</textarea></label>
+        <fieldset class="space-switch">
+          <legend>What to capture</legend>
+          <label class="inline"><input type="radio" name="space" value="visual" checked> Pages</label>
+          <label class="inline"><input type="radio" name="space" value="components"> Storybook stories</label>
+        </fieldset>
+        <div id="pages-fields">
+          <label>Dev server <input id="cap-base" type="url" value="http://localhost:3000"></label>
+          <label>Routes, one per line <textarea id="cap-routes" rows="3">/</textarea></label>
+        </div>
+        <div id="stories-fields" hidden>
+          <label>Storybook <input id="sb-base" type="url" value="http://localhost:6006"></label>
+          <div class="actions"><button type="button" id="load-stories">Load stories</button></div>
+          <label>Filter <input id="story-filter" type="search" placeholder="button, card…" disabled></label>
+          <fieldset id="story-list" class="story-list" aria-describedby="story-count">
+            <legend>Stories</legend>
+          </fieldset>
+          <p class="fineprint" id="story-count" aria-live="polite">Start Storybook in the project, then load its stories. Each capture takes up to 30.</p>
+        </div>
         <fieldset>
           <legend>Viewports</legend>
           <label class="inline"><input type="checkbox" name="vp" value="390" checked> 390</label>
@@ -194,7 +210,7 @@
         <p class="fineprint" id="baseline-info">No baseline approved yet.</p>
         <div class="empty" id="runs-empty">
           <h2>No captures yet</h2>
-          <p>Start your dev server, list the routes to watch, and capture. Approve a run to make it the baseline; later captures are compared with it.</p>
+          <p id="runs-empty-text">Start your dev server, list the routes to watch, and capture. Approve a run to make it the baseline; later captures are compared with it.</p>
         </div>
         <div id="run-detail" hidden>
           <p class="fineprint" id="run-meta"></p>

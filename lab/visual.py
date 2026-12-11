@@ -41,6 +41,32 @@ def lab_dir(project: Path) -> Path:
     return project / ".ipaud" / "lab"
 
 
+# Separate runs, baseline and last job per space: "" for pages (the Visual tab),
+# "components" for Storybook stories, so approving one never replaces the other.
+SPACES = ("", "components")
+
+
+def space_dir(project: Path, space: str = "") -> Path:
+    if space not in SPACES:
+        raise CaptureError(f"unknown capture space: {str(space)[:20]!r}")
+    if not space:
+        return lab_dir(project)
+    d = lab_dir(project) / space
+    if d.is_symlink():
+        raise CaptureError(f".ipaud/lab/{space} is a link; refusing to read or write through it")
+    if d.exists() and not d.is_dir():
+        raise CaptureError(f".ipaud/lab/{space} is not a folder")
+    return d
+
+
+def _ensure_space(project: Path, space: str = "") -> Path:
+    root = _ensure_lab_dir(project)
+    d = space_dir(project, space)
+    if d != root:
+        d.mkdir(exist_ok=True)
+    return d
+
+
 def _ensure_lab_dir(project: Path) -> Path:
     root = project / ".ipaud"
     for d in (root, lab_dir(project)):
@@ -81,6 +107,9 @@ def check_target(body: dict, max_routes: int = MAX_ROUTES) -> tuple[str, list[st
         raise CaptureError("base_url must be http(s)://localhost, 127.0.0.1 or [::1] (your own dev server)")
     if parts.username or parts.password:
         raise CaptureError("base_url must not carry credentials")
+    # urlsplit drops tabs and newlines silently; a query or fragment would swallow the routes.
+    if len(base) > 200 or any(c in base for c in "?#\\ ") or any(ord(c) < 32 or ord(c) == 127 for c in base):
+        raise CaptureError("base_url is scheme, host, port and an optional path: no spaces, '?', '#' or '\\'")
     routes = body.get("routes")
     if not isinstance(routes, list) or not 1 <= len(routes) <= max_routes:
         raise CaptureError(f"give 1-{max_routes} routes")
@@ -110,8 +139,8 @@ def validate_job(body: dict) -> dict:
             "themes": [t for t in THEMES if t in themes]}
 
 
-def saved_job(project: Path) -> dict | None:
-    f = lab_dir(project) / "capture.json"
+def saved_job(project: Path, space: str = "") -> dict | None:
+    f = space_dir(project, space) / "capture.json"
     try:
         return validate_job(json.loads(f.read_text())) if f.is_file() and not f.is_symlink() else None
     except (OSError, ValueError, RecursionError):
@@ -126,8 +155,8 @@ def run_dirs(parent: Path) -> list[Path]:
                   key=lambda d: d.name, reverse=True)
 
 
-def _run_dirs(project: Path) -> list[Path]:
-    return run_dirs(lab_dir(project) / "runs")
+def _run_dirs(project: Path, space: str = "") -> list[Path]:
+    return run_dirs(space_dir(project, space) / "runs")
 
 
 def new_run_id() -> str:
@@ -188,9 +217,9 @@ def prune(parent: Path, keep: int) -> None:
         shutil.rmtree(d)
 
 
-def list_runs(project: Path) -> list[dict]:
+def list_runs(project: Path, space: str = "") -> list[dict]:
     out = []
-    for d in _run_dirs(project):
+    for d in _run_dirs(project, space):
         try:
             r = _load_run(d)
             out.append({"id": d.name, "status": r.get("status"), "job": r.get("job"),
@@ -216,46 +245,51 @@ def _load_run(d: Path) -> dict:
     return run
 
 
-def read_run(project: Path, run_id: str) -> dict | None:
-    d = next((d for d in _run_dirs(project) if d.name == run_id), None)
+def read_run(project: Path, run_id: str, space: str = "") -> dict | None:
+    d = next((d for d in _run_dirs(project, space) if d.name == run_id), None)
     if d is None:
         return None
     return {**_load_run(d), "id": run_id}
 
 
-def baseline(project: Path) -> dict | None:
-    f = lab_dir(project) / "baseline" / "baseline.json"
+def baseline(project: Path, space: str = "") -> dict | None:
+    f = space_dir(project, space) / "baseline" / "baseline.json"
     try:
         return json.loads(f.read_text()) if f.is_file() and not f.is_symlink() else None
     except (OSError, ValueError, RecursionError):
         return None
 
 
-def image_path(project: Path, source: str, kind: str, name: str) -> Path | None:
+def image_path(project: Path, source: str, kind: str, name: str, space: str = "") -> Path | None:
     """Only names this module writes, inside .ipaud/lab; anything else is None."""
     if not SHOT_NAME.fullmatch(name):
         return None
+    root = space_dir(project, space)
     if source == "baseline" and kind == "shots":
-        p = lab_dir(project) / "baseline" / name
+        p = root / "baseline" / name
     elif kind in ("shots", "diff"):
-        d = next((d for d in _run_dirs(project) if d.name == source), None)
+        d = next((d for d in _run_dirs(project, space) if d.name == source), None)
         p = d / kind / name if d and not (d / kind).is_symlink() else None
     else:
         return None
     return p if p and p.is_file() and not p.is_symlink() else None
 
 
-def capture(project: Path, body: dict, playwright_dir: str | None, node: str | None) -> dict:
+def capture(project: Path, body: dict, playwright_dir: str | None, node: str | None,
+            space: str = "", storybook: bool = False) -> dict:
     job = validate_job(body)
     st = require_playwright(project, playwright_dir, node)
-    runs = subdir(project, "runs")
-    root = lab_dir(project)
+    root = _ensure_space(project, space)
+    runs = root / "runs"
+    if runs.is_symlink():
+        raise CaptureError("runs is a link; refusing to write through it")
+    runs.mkdir(exist_ok=True)
     write_json(root / "capture.json", job)
     run_id = new_run_id()
     out = runs / run_id
     out.mkdir()
     base = root / "baseline"
-    result, error = run_node(project, st, {**job, "mode": "capture", "out_dir": str(out),
+    result, error = run_node(project, st, {**job, "mode": "capture", "out_dir": str(out), "storybook": storybook,
                                            "baseline_dir": str(base) if (base / "baseline.json").is_file() else None})
     record = {"job": job, "status": "error" if error else "ok", "error": error, **(result or {})}
     if result and any(isinstance(s, dict) and s.get("status") == "error" for s in result.get("shots", [])):
@@ -265,10 +299,10 @@ def capture(project: Path, body: dict, playwright_dir: str | None, node: str | N
     return {"id": run_id, **record}
 
 
-def approve(project: Path, run_id: str) -> dict:
+def approve(project: Path, run_id: str, space: str = "") -> dict:
     """Replace the baseline with a run's screenshots: stage a full copy, then
     swap directories, so a failure never leaves a half baseline."""
-    d = next((d for d in _run_dirs(project) if d.name == run_id), None)
+    d = next((d for d in _run_dirs(project, space) if d.name == run_id), None)
     if d is None:
         raise CaptureError("no such run")
     run = _load_run(d)
@@ -276,7 +310,7 @@ def approve(project: Path, run_id: str) -> dict:
              and (d / "shots" / s["name"]).is_file()]
     if not shots:
         raise CaptureError("this run has no screenshots to approve")
-    root = _ensure_lab_dir(project)
+    root = _ensure_space(project, space)
     stage = root / f".baseline-{secrets.token_hex(4)}"
     stage.mkdir()
     try:

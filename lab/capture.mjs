@@ -418,7 +418,21 @@ const errorText = (err) => String(err.message || err).split("\n")[0];
 
 async function load(page, route) {
   await page.goto(target(route), { waitUntil: "load", timeout: NAV_TIMEOUT });
+  if (job.storybook) await storyRendered(page);
   await page.waitForTimeout(SETTLE_MS);
+}
+
+// Storybook's preview marks <body> once a story has rendered (sb-show-main),
+// failed (sb-show-errordisplay) or does not exist (sb-show-nopreview).
+async function storyRendered(page) {
+  await page.waitForFunction(() => ["sb-show-main", "sb-show-errordisplay", "sb-show-nopreview"]
+    .some((c) => document.body && document.body.classList.contains(c)), null, { timeout: NAV_TIMEOUT });
+  const failed = await page.evaluate(() => {
+    if (document.body.classList.contains("sb-show-main")) return null;
+    const msg = document.querySelector("#error-message, .sb-errordisplay_main, .sb-nopreview_main");
+    return (msg ? msg.textContent : "").trim().slice(0, 300) || "the story did not render";
+  });
+  if (failed) throw new Error(`story did not render: ${failed}`);
 }
 
 // Full-page screenshot, clipped (and marked) past MAX_PAGE_HEIGHT.

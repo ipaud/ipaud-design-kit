@@ -217,7 +217,7 @@ label.inline { min-width: 0; display: flex; flex-wrap: wrap; align-items: center
 .alert.pending { border-left-color: var(--sev-medium); background: var(--paper-deep); }
 .alert p { margin: var(--space-1) 0 0; }
 .capture { display: grid; gap: var(--space-3); position: sticky; top: var(--space-4); }
-.capture > label { display: grid; gap: var(--space-1); font-size: var(--text-sm); color: var(--ink-soft); }
+.capture > label, #pages-fields > label, #stories-fields > label { display: grid; gap: var(--space-1); font-size: var(--text-sm); color: var(--ink-soft); }
 textarea {
   font-family: var(--font-data); font-size: var(--text-sm); border: 1px solid var(--rule); background: var(--paper);
   color: var(--ink); border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); resize: vertical;
@@ -316,3 +316,16 @@ figcaption { font-size: var(--text-sm); color: var(--ink-soft); padding-top: var
   button[data-busy]::after { animation: none; }
   button, .button, .tabs button { transition: none; }
 }
+
+/* Storybook stories picker (Visual tab) */
+#pages-fields, #stories-fields { display: grid; gap: var(--space-3); }
+.capture fieldset.story-list {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+  max-height: 18rem;
+  overflow-y: auto;
+  border: 1px solid var(--rule);
+  padding: var(--space-2) var(--space-3);
+}
+.story-list .story { overflow-wrap: anywhere; }
