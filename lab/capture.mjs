@@ -344,8 +344,8 @@ async function reducedTransparency(page, panels) {
 // Contrast of one control in its current state: its text against its own
 // background (WCAG 1.4.3) and, when asked, its focus indicator (outline, else the
 // widest box-shadow ring) against what is behind it (1.4.11, 3:1). Serialized
-// alone into the page, so the colour helpers repeat designChecks'.
-// ponytail: copied, not shared; sharing source would need eval, which page CSPs can block.
+// alone into the page, so the colour helpers repeat designChecks'; textContrast reuses this
+// function by source (a string evaluate, which page CSPs do not block).
 function stateContrast(el, { indicator }) {
   const ctx = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
   const rgba = (c) => {
@@ -386,10 +386,12 @@ function stateContrast(el, { indicator }) {
   // control is not judged rather than passed.
   let faded = false;
   for (let p = el; p; p = p.parentElement) if (parseFloat(getComputedStyle(p).opacity) < 1) faded = true;
-  const disabled = el.disabled === true || el.getAttribute("aria-disabled") === "true";
+  const disabled = !!el.closest(':disabled, [aria-disabled="true"]');  // also text inside a disabled control or fieldset
+  const fill = rgba(s.webkitTextFillColor || s.color);  // what the glyphs are painted with
   const textWhy = disabled ? "disabled" : faded ? "faded by opacity" : !(el.innerText && el.innerText.trim()) ? "no text"
+    : fill[3] === 0 ? "transparent text" : s.textShadow !== "none" ? "a text shadow"
     : !surface ? "an image or gradient behind it" : "";
-  const text = textWhy ? null : { ratio: ratio(over(rgba(s.color), surface), surface), needed };
+  const text = textWhy ? null : { ratio: ratio(over(fill, surface), surface), needed };
   // Only what focus itself changed is the indicator: a resting ring or border is not.
   let ring = null;
   let why = "focus changes no outline or ring";
@@ -425,6 +427,55 @@ function stateContrast(el, { indicator }) {
 
 const fmt = (n) => `${n.toFixed(1)}:1`;
 const INDICATOR_RATIO = 3;
+
+// WCAG 1.4.3 at rest, page-wide: every visible element with text of its own, measured as
+// state-contrast measures a control (`measure` is stateContrast, passed in source form).
+// Gradient-filled text is left to gradient-text; text over an image or gradient, faded by
+// opacity or on a disabled control is not judged. Failures are grouped by element and ratio.
+const TEXT_BUDGET_MS = 5000;
+function textContrast(measure, { sample, maxTargets, maxElements, budgetMs }) {
+  const start = performance.now();
+  const groups = new Map();
+  const targets = [];
+  let measured = 0, unmeasured = 0, failing = 0, read = 0, cut = "";
+  // Things painted that are not the text's ancestors: an <img> or video under a hero title, a
+  // background image, a positioned panel with a fill. Text over one of them is not judged:
+  // its real backdrop is not the ancestors' colour.
+  const box = (r) => ({ l: r.left + scrollX, t: r.top + scrollY, r: r.right + scrollX, b: r.bottom + scrollY });
+  const painters = [];
+  for (const p of document.body.querySelectorAll("*")) {
+    if (painters.length >= 1000 || performance.now() - start > budgetMs / 2) break;
+    const ps = getComputedStyle(p);
+    const filled = /^(absolute|fixed)$/.test(ps.position) && !/^(transparent|rgba\(.*,\s*0\))$/.test(ps.backgroundColor);
+    if (!/^(img|video|canvas|svg|picture|iframe|object|embed)$/i.test(p.tagName) && ps.backgroundImage === "none" && !filled) continue;
+    const r = p.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && ps.visibility !== "hidden" && ps.opacity !== "0") painters.push({ p, b: box(r) });
+  }
+  const overPainted = (el, b) => painters.some(({ p, b: o }) => !p.contains(el) && !el.contains(p) &&
+    o.l < b.r && b.l < o.r && o.t < b.b && b.t < o.b);
+  for (const el of document.body.querySelectorAll("*")) {
+    if (/^(script|style|noscript|template|option|title)$/i.test(el.tagName)) continue;
+    if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    if (read++ >= maxElements) { cut = `first ${maxElements} text elements`; break; }
+    if (performance.now() - start > budgetMs) { cut = `stopped after ${budgetMs / 1000} s`; break; }
+    const s = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    if (r.width <= 2 || r.height <= 2 || s.visibility === "hidden" || s.clip !== "auto") continue;  // not seen
+    if (s.webkitBackgroundClip === "text" || s.backgroundClip === "text" || overPainted(el, box(r))) { unmeasured++; continue; }
+    const m = measure(el, { indicator: false });
+    if (!m.text) { unmeasured++; continue; }
+    measured++;
+    if (m.text.ratio >= m.text.needed) continue;
+    failing++;
+    const key = `${m.label} ${m.text.ratio.toFixed(1)}:1 (needs ${m.text.needed}:1)`;
+    const g = groups.get(key) || { n: 0, ratio: m.text.ratio };
+    groups.set(key, { ...g, n: g.n + 1 });
+    if (targets.length < maxTargets) targets.push(m.target);
+  }
+  const items = [...groups].sort((a, b) => a[1].ratio - b[1].ratio).slice(0, sample)
+    .map(([k, g]) => (g.n > 1 ? `${k} x${g.n}` : k));
+  return { measured, unmeasured, count: failing, items, targets, cut };
+}
 
 // WCAG 2.4.11 Focus Not Obscured: is the focused element entirely hidden by other content
 // (a sticky header, a cookie bar)? Nine points inside its part in the viewport are hit-tested;
@@ -875,6 +926,15 @@ async function captureMode(b, result) {
             const d = await page.evaluate(designChecks, { sample: SAMPLE, maxTargets: MAX_TARGETS, maxElements: MAX_ELEMENTS,
               threshold: SCALE_THRESHOLD, pillPx: PILL_PX, maxPanels: MAX_PANELS, maxGlassText: MAX_GLASS_TEXT,
               budgetMs: DESIGN_BUDGET_MS });
+            const tc = await page.evaluate(`(${textContrast})(${stateContrast}, ${JSON.stringify({ sample: SAMPLE,
+              maxTargets: MAX_TARGETS, maxElements: MAX_ELEMENTS, budgetMs: TEXT_BUDGET_MS })})`).catch((err) => ({ error: errorText(err) }));
+            result.checks.push(tc.error ? { ...base, check: "text-contrast", rule_id: null, status: "error", detail: tc.error, items: [] } : {
+              ...base, check: "text-contrast", rule_id: null, status: tc.count ? "fail" : tc.measured ? "pass" : "n/a",
+              detail: `${count(tc.measured, "text element", "text elements")} measured at rest; ${tc.count} below the WCAG ratio ` +
+                `(4.5:1, or 3:1 for large text)${tc.unmeasured ? `; ${tc.unmeasured} not judged (over an image, a gradient or a ` +
+                "positioned panel, gradient-filled or transparent, with a text shadow, faded by opacity, or disabled)" : ""}` +
+                `${tc.cut ? ` (${tc.cut})` : ""}`,
+              items: tc.items, targets: tc.targets });
             const rt = await reducedTransparency(page, d.glass.panels);
             const cut = d.timedOut ? ` (stopped after ${DESIGN_BUDGET_MS / 1000} s; later elements not read)`
               : d.elements >= MAX_ELEMENTS ? ` (first ${MAX_ELEMENTS} elements)` : "";

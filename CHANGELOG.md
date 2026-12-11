@@ -3,6 +3,12 @@
 All notable changes to the IPAUD Design Kit. Format follows [Keep a Changelog](https://keepachangelog.com/);
 versions follow semver. 0.3.0 to 0.14.0 were built on one local branch before the first publication.
 
+## [0.19.0] — 2026-12-11
+
+### Added
+
+- `text-contrast` render check (WCAG 1.4.3 Contrast (Minimum), AA), at the widest viewport in every theme: every visible element with text of its own is measured at rest, its text colour over its own background composited on what is behind it; 4.5:1, or 3:1 for large text. Failures are grouped by element and ratio, worst first (`p.muted 2.8:1 (needs 4.5:1) x2`). Gradient-filled or transparent text (left to `gradient-text`), text over an image or gradient or overlapping something painted that is not its ancestor (a hero title over a photo), text with a shadow, text faded by opacity, and disabled controls and their text are not judged; visually hidden text is not counted. Up to 5,000 text elements and 5 s a page. Pages and stories, Lab only (no static rule).
+
 ## [0.18.0] — 2026-12-11
 
 ### Added
