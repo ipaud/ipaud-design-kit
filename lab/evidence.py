@@ -203,7 +203,8 @@ def _run_checks(by_rule: dict[str, list[dict]], run: dict | None, stories: bool)
             sid = m.group(1)
             if sid not in names:
                 names[sid] = components.story_component(meta.get(sid))
-            item.update(route=f"story {sid}", story=sid, component=names[sid])
+            label = f"story {sid}" + (f" with {m.group(2).replace('+', ' ')}" if m.group(2) else "")
+            item.update(route=_text(label), story=sid, component=names[sid])
         by_rule[c["rule_id"]].append(item)
 
 

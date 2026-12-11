@@ -29,17 +29,26 @@ INDEX = {"v": 5, "entries": {
     "broken--story": {"id": "broken--story", "title": "Broken", "name": "Story", "type": "story"},
 }}
 # Storybook's preview adds sb-show-main once a story renders, sb-show-errordisplay when it throws.
-IFRAME = """<!doctype html><html><body><div id="storybook-root"></div>
+# Like Storybook, it reads ?globals=theme:dark and ?args=label:Some+text from the URL.
+IFRAME = """<!doctype html><html><head><style>
+.btn { background: #eee; } .btn:hover { background: #f00; } .btn:focus-visible { outline: 4px solid #00f; }
+</style></head><body><div id="storybook-root"></div>
 <div id="error-message"></div>
 <script>
-const id = new URLSearchParams(location.search).get("id");
+const q = new URLSearchParams(location.search);
+const id = q.get("id");
+const label = ((q.get("args") || "").match(/(?:^|;)label:([^;]*)/) || [])[1];
 setTimeout(() => {
   if (id === "broken--story") {
     document.getElementById("error-message").textContent = "TypeError: props.items is undefined";
     document.body.classList.add("sb-show-errordisplay");
   } else {
-    document.getElementById("storybook-root").innerHTML =
-      '<button class="btn" style="transition: all .2s">Story ' + id + '</button>';
+    document.body.style.background = q.get("globals") === "theme:dark" ? "#111" : "#fff";
+    const b = document.createElement(id === "card--glass" ? "div" : "button");  // the card has no control
+    b.className = id === "card--glass" ? "card" : "btn";
+    b.style.transition = "all .2s";
+    b.textContent = label || "Story " + id;
+    document.getElementById("storybook-root").append(b);
     document.body.classList.add("sb-show-main");
   }
 }, 300);
@@ -149,6 +158,40 @@ class StoryIndex(unittest.TestCase):
         self.assertEqual(components.story_component({"import_path": "", "title": "Components/Glass Card"}), "glasscard")
         self.assertEqual(components.story_component("planted"), "")
 
+    def test_args_theme_global_and_states_are_checked(self):
+        self.assertEqual(components.story_args(" disabled: !true ; label: A long label;size:-1.5 "),
+                         "disabled:!true;label:A+long+label;size:-1.5")
+        self.assertEqual(components.story_args(""), "")
+        for bad in ("label", "a:b&c", "a:b=c", "x:" + "y" * 61, "a:%20", "1a:b", ";".join(["a:b"] * 9), 3, "a:!hex(f00)",
+                    "n:\u0663", "__proto__:x", "a.constructor.b:1", "a:" + "b" * 60 + ";" + "c:" + "d" * 60 * 4):
+            with self.subTest(bad=bad), self.assertRaises(visual.CaptureError):
+                components.story_args(bad)
+        body = components.job_body({"stories": ["button--primary"], "args": "label: Long"})
+        self.assertEqual(body["routes"], ["/iframe.html?id=button--primary&viewMode=story",
+                                          "/iframe.html?id=button--primary&viewMode=story&args=label:Long"])
+        self.assertEqual([m.group(1, 2) for m in map(components.ROUTE.fullmatch, body["routes"])],
+                         [("button--primary", None), ("button--primary", "label:Long")])
+        long_id = "a" * 120
+        with self.assertRaisesRegex(visual.CaptureError, "args too long"):
+            components.job_body({"stories": [long_id], "args": ";".join(f"k{i}:" + "v" * 25 for i in range(8))})
+        with self.assertRaisesRegex(visual.CaptureError, "1-15 stories"):
+            components.job_body({"stories": [f"s--{i}" for i in range(16)], "args": "a:b"})
+        self.assertEqual(components.story_options({}), {"globals": None, "states": []})
+        self.assertEqual(components.story_options({"theme_global": {"name": "theme", "light": "day", "dark": "night"},
+                                                   "states": ["hover", "focus"]}),
+                         {"globals": {"name": "theme", "light": "day", "dark": "night"}, "states": ["focus", "hover"]})
+        for bad in ({"theme_global": {"name": "theme", "light": "a:b", "dark": "x"}}, {"theme_global": "theme"},
+                    {"states": ["active"]}, {"states": "hover"}):
+            with self.subTest(bad=bad), self.assertRaises(visual.CaptureError):
+                components.story_options(bad)
+        g = {"name": "theme", "light": "light", "dark": "dark"}
+        job = {"routes": body["routes"], "storybook": {"globals": g, "states": ["hover"]}}
+        self.assertEqual(components.saved_form(job), {"stories": ["button--primary"], "args": "label:Long",
+                                                      "globals": g, "states": ["hover"]})
+        self.assertEqual(components.saved_form({"routes": [], "storybook": {"states": ["bad"]}})["states"], [])
+        self.assertTrue(visual.SHOT_NAME.fullmatch("a-00000000__1440__light__focus.png"))
+        self.assertFalse(visual.SHOT_NAME.fullmatch("a-00000000__1440__light__active.png"))
+
     def test_story_ids_become_storybook_routes(self):
         body = components.job_body({"stories": ["button--primary"]})
         self.assertEqual(body["routes"], ["/iframe.html?id=button--primary&viewMode=story"])
@@ -228,6 +271,45 @@ class RealStorybookCapture(unittest.TestCase):
             f = rec["findings"][0]
             self.assertEqual((f["status"], f["matched_by"][0]["story"]), ("matched", "button--primary"))
             self.assertEqual(rec["sources"]["story_run"], run["id"])
+
+    def test_theme_global_args_and_interaction_states_render(self):
+        with tempfile.TemporaryDirectory() as sb, tempfile.TemporaryDirectory() as proj:
+            srv = fake_storybook(Path(sb))
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+            project = Path(proj).resolve()
+            run = components.capture(project, {"base_url": f"http://127.0.0.1:{srv.server_address[1]}",
+                                               "stories": ["button--primary"], "args": "label: A much longer label",
+                                               "theme_global": {"name": "theme", "light": "light", "dark": "dark"},
+                                               "states": ["focus", "hover"], "viewports": [390],
+                                               "themes": ["light", "dark"]}, PLAYWRIGHT, None)
+            self.assertEqual(run["status"], "ok", run.get("error"))
+            shots = {s["name"]: s for s in run["shots"]}
+            self.assertEqual(len(shots), 2 * 2 + 2 * 2)  # 2 routes x 2 themes, plus focus and hover of each route
+            self.assertTrue(all(s["status"] == "ok" for s in shots.values()), shots)
+            png = lambda name: (visual.lab_dir(project) / "components" / "runs" / run["id"] / "shots" / name).read_bytes()
+            plain = next(n for n, s in shots.items() if "args" not in s["route"] and s["theme"] == "light" and not s.get("state"))
+            stem = plain[: -len("__light.png")]
+            # The global themes the story (the page itself ignores prefers-color-scheme).
+            self.assertNotEqual(png(plain), png(f"{stem}__dark.png"))
+            # Focus and hover each change the control.
+            self.assertNotEqual(png(plain), png(f"{stem}__light__focus.png"))
+            self.assertNotEqual(png(plain), png(f"{stem}__light__hover.png"))
+            self.assertNotEqual(png(f"{stem}__light__focus.png"), png(f"{stem}__light__hover.png"))
+            # The args shot is its own route, with its own name.
+            with_args = next(n for n, s in shots.items() if "args" in s["route"] and s["theme"] == "light" and not s.get("state"))
+            self.assertNotEqual(png(plain), png(with_args))
+            form = components.saved_form(visual.saved_job(project, "components"))
+            self.assertEqual((form["args"], form["globals"]["name"], form["states"]),
+                             ("label:A much longer label", "theme", ["focus", "hover"]))
+            visual.approve(project, run["id"], "components")
+            self.assertEqual(len(visual.baseline(project, "components")["shots"]), 8)
+            # No control to hover: a skipped state with a note, and the run stays ok.
+            run = components.capture(project, {"base_url": f"http://127.0.0.1:{srv.server_address[1]}",
+                                               "stories": ["card--glass"], "states": ["hover"], "viewports": [390],
+                                               "themes": ["light"]}, PLAYWRIGHT, None)
+            hover = [s for s in run["shots"] if s.get("state") == "hover"]
+            self.assertEqual((run["status"], hover[0]["status"], hover[0]["note"]), ("ok", "skipped", "no visible control to hover"))
 
 
 if __name__ == "__main__":

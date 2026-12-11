@@ -23,7 +23,16 @@ from visual import CaptureError
 
 SPACE = "components"
 STORY_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,199}")  # Storybook's sanitized ids, e.g. button--primary
-ROUTE = re.compile(r"/iframe\.html\?id=([a-z0-9][a-z0-9-]{0,199})&viewMode=story")
+ROUTE = re.compile(r"/iframe\.html\?id=([a-z0-9][a-z0-9-]{0,199})&viewMode=story(?:&args=([A-Za-z0-9_.:;!+-]{1,250}))?")
+# Storybook's URL syntax for args and globals (key:value;key:value). Values kept to
+# what Storybook itself accepts from a URL: plain words, numbers, !true, !false, !null.
+ARG_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,39}")
+ARG_VALUE = re.compile(r"!true|!false|!null|-?[0-9]{1,9}(?:\.[0-9]{1,6})?|[A-Za-z0-9 _-]{1,60}")
+UNSAFE_KEYS = {"__proto__", "constructor", "prototype"}
+MAX_ARGS = 8
+MAX_ARGS_TEXT = 250  # the args route must stay under check_target's 300 characters
+GLOBAL_TOKEN = re.compile(r"[A-Za-z0-9_-]{1,40}")
+STATES = ("focus", "hover")
 INDEX_PATHS = ("/index.json", "/stories.json")  # Storybook 7+, then 6
 MAX_INDEX_BYTES = 5 * 1024 * 1024
 MAX_STORIES = 2000
@@ -110,26 +119,71 @@ def stories(body: dict) -> dict:
     raise CaptureError(f"no story index at {base} ({' or '.join(INDEX_PATHS)}): is Storybook running there?")
 
 
+def story_args(text: object) -> str:
+    """'disabled: !true; label: Long label' -> 'disabled:!true;label:Long+label' ('' for none)."""
+    if text is None or text == "":
+        return ""
+    if not isinstance(text, str) or len(text) > MAX_ARGS_TEXT:
+        raise CaptureError(f"args: at most {MAX_ARGS_TEXT} characters")
+    pairs = [p.strip() for p in text.split(";") if p.strip()]
+    if len(pairs) > MAX_ARGS:
+        raise CaptureError(f"args: at most {MAX_ARGS} key:value pairs")
+    out = []
+    for p in pairs:
+        key, sep, value = (s.strip() for s in p.partition(":"))
+        if not sep or not ARG_KEY.fullmatch(key) or not ARG_VALUE.fullmatch(value) \
+                or UNSAFE_KEYS & set(key.split(".")):
+            raise CaptureError(f"args are key:value pairs separated by ';', values a word, a number, "
+                               f"!true, !false or !null: {p[:40]!r}")
+        out.append(f"{key}:{value.replace(' ', '+')}")
+    return ";".join(out)
+
+
+def story_options(body: dict) -> dict:
+    """Theme global (Storybook toolbar) and interaction states for a story capture."""
+    g = body.get("theme_global")
+    if g in (None, {}) or (isinstance(g, dict) and not g.get("name")):
+        globals_ = None
+    elif isinstance(g, dict) and all(isinstance(g.get(k), str) and GLOBAL_TOKEN.fullmatch(g[k]) for k in ("name", "light", "dark")):
+        globals_ = {k: g[k] for k in ("name", "light", "dark")}
+    else:
+        raise CaptureError("theme global: a name and a light and dark value, letters, digits, '-' or '_'")
+    states = body.get("states", [])
+    if not isinstance(states, list) or not all(isinstance(s, str) and s in STATES for s in states):
+        raise CaptureError(f"states: {' and/or '.join(STATES)}")
+    return {"globals": globals_, "states": [s for s in STATES if s in states]}
+
+
 def job_body(body: dict) -> dict:
     ids = body.get("stories")
-    if not isinstance(ids, list) or not 1 <= len(ids) <= visual.MAX_ROUTES:
-        raise CaptureError(f"choose 1-{visual.MAX_ROUTES} stories")
+    args = story_args(body.get("args"))
+    most = visual.MAX_ROUTES // 2 if args else visual.MAX_ROUTES
+    if not isinstance(ids, list) or not 1 <= len(ids) <= most:
+        raise CaptureError(f"choose 1-{most} stories{' (each is captured twice: as is and with the args)' if args else ''}")
     if not all(isinstance(i, str) and STORY_ID.fullmatch(i) for i in ids):
         raise CaptureError("story ids are lowercase letters, digits and dashes")
-    return {**body, "routes": [f"/iframe.html?id={i}&viewMode=story" for i in ids]}
+    routes = []
+    for i in ids:
+        routes.append(f"/iframe.html?id={i}&viewMode=story")
+        if args:
+            routes.append(f"/iframe.html?id={i}&viewMode=story&args={args}")
+            if len(routes[-1]) > 300:
+                raise CaptureError(f"args too long for story {i[:40]}: shorten them")
+    return {**body, "routes": routes}
 
 
 def capture(project: Path, body: dict, playwright_dir: str | None, node: str | None) -> dict:
     job = job_body(body)
     # The index check fails fast on a base that is not Storybook (each shot would
     # otherwise wait the full navigation timeout) and on ids it does not have.
+    options = story_options(body)
     known = {s["id"]: s for s in stories(body)["stories"]}
     missing = [i for i in body["stories"] if i not in known]
     if missing:
         raise CaptureError(f"not in the story index: {', '.join(missing[:5])}")
     # Kept in run.json so rendered evidence can tie each story to its component's files.
     meta = {"stories": {i: {k: known[i][k] for k in ("title", "name", "import_path")} for i in body["stories"]}}
-    return visual.capture(project, job, playwright_dir, node, space=SPACE, storybook=True, run_meta=meta)
+    return visual.capture(project, job, playwright_dir, node, space=SPACE, storybook=options, run_meta=meta)
 
 
 NAME_FILLERS = {"index", "styles", "style", "stories", "story", "module"}
@@ -166,4 +220,17 @@ def story_component(meta: object) -> str:
 
 
 def saved_stories(job: dict | None) -> list[str]:
-    return [m.group(1) for r in (job or {}).get("routes", []) if (m := ROUTE.fullmatch(r))]
+    return list(dict.fromkeys(m.group(1) for r in (job or {}).get("routes", []) if (m := ROUTE.fullmatch(r))))
+
+
+def saved_form(job: dict | None) -> dict:
+    """What the last story capture used, for the form: stories, args, theme global, states."""
+    routes = (job or {}).get("routes", [])
+    args = next((m.group(2) for r in routes if (m := ROUTE.fullmatch(r)) and m.group(2)), "")
+    saved = (job or {}).get("storybook")
+    saved = saved if isinstance(saved, dict) else {}
+    try:
+        options = story_options({"theme_global": saved.get("globals"), "states": saved.get("states", [])})
+    except CaptureError:
+        options = {"globals": None, "states": []}
+    return {"stories": saved_stories(job), "args": args.replace("+", " "), **options}

@@ -138,7 +138,9 @@ class Lab:
 
     def visual(self, space: str = "") -> dict:
         job = visual.saved_job(self.project, space)
-        extra = {"stories": components.saved_stories(job)} if space == components.SPACE else {}
+        extra = components.saved_form(job) if space == components.SPACE else {}
+        if job and "storybook" in job:  # only the re-checked options leave the server
+            job = {**job, "storybook": {"globals": extra.get("globals"), "states": extra.get("states", [])}}
         return {**visual.status(self.project, self.playwright_dir, self.node),
                 "job": job, "runs": visual.list_runs(self.project, space),
                 "baseline": visual.baseline(self.project, space), **extra}

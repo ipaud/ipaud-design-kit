@@ -416,8 +416,16 @@ async function openBrowser(result) {
 
 const errorText = (err) => String(err.message || err).split("\n")[0];
 
-async function load(page, route) {
-  await page.goto(target(route), { waitUntil: "load", timeout: NAV_TIMEOUT });
+// A story's theme can come from a Storybook toolbar global (?globals=theme:dark)
+// as well as from prefers-color-scheme; the route (and the shot's name) stays the same.
+function withGlobals(route, theme) {
+  const g = job.storybook && job.storybook.globals;
+  const value = g && (theme === "dark" ? g.dark : g.light);
+  return value ? `${route}&globals=${encodeURIComponent(g.name)}:${encodeURIComponent(value)}` : route;
+}
+
+async function load(page, route, theme = job.themes ? job.themes[0] : "light") {
+  await page.goto(target(withGlobals(route, theme)), { waitUntil: "load", timeout: NAV_TIMEOUT });
   if (job.storybook) await storyRendered(page);
   await page.waitForTimeout(SETTLE_MS);
 }
@@ -433,6 +441,48 @@ async function storyRendered(page) {
     return (msg ? msg.textContent : "").trim().slice(0, 300) || "the story did not render";
   });
   if (failed) throw new Error(`story did not render: ${failed}`);
+}
+
+// Interaction states of a story's first control: keyboard focus (focus-visible)
+// and pointer hover, each on a fresh load so one state does not leak into the other.
+const MAX_CONTROLS = 50;
+const STATE_TIMEOUT = 5000;
+const INTERACTIVE = 'a[href], button, input, select, textarea, summary, [role="button"], [role="link"], [tabindex]:not([tabindex="-1"])';
+
+async function stateShots(page, route, width, theme, result) {
+  for (const state of job.storybook.states || []) {
+    const name = `${slug(route)}__${width}__${theme}__${state}.png`;
+    const shot = { name, route, viewport: width, theme, state, status: "ok" };
+    try {
+      await load(page, route, theme);
+      const root = page.locator("#storybook-root, #root").first();
+      const scope = (await root.count()) ? root : page.locator("body");
+      const all = scope.locator(INTERACTIVE);
+      let control = null;
+      for (let i = 0; i < Math.min(await all.count(), MAX_CONTROLS); i++) {
+        if (await all.nth(i).isVisible()) { control = all.nth(i); break; }
+      }
+      if (!control) {
+        Object.assign(shot, { status: "skipped", note: `no visible control to ${state}` });
+      } else {
+        if (state === "focus") {
+          await page.keyboard.press("Tab");  // keyboard focus: what :focus-visible styles
+          const onControl = await control.evaluate((el) => el === document.activeElement || el.contains(document.activeElement));
+          if (!onControl) await control.focus({ timeout: STATE_TIMEOUT });
+        } else {
+          await control.hover({ timeout: STATE_TIMEOUT });
+        }
+        await page.waitForTimeout(SETTLE_MS);
+        await shoot(page, join(job.out_dir, "shots", name), width, shot);
+      }
+    } catch (err) {
+      // A control that cannot be hovered or focused (an overlay, a moving target) is a
+      // state not shot, not a failed capture: the run stays ok.
+      Object.assign(shot, { status: "skipped", note: `could not ${state}: ${errorText(err).slice(0, 200)}` });
+    }
+    result.shots.push(shot);
+    await page.mouse.move(0, 0).catch(() => {});
+  }
 }
 
 // Full-page screenshot, clipped (and marked) past MAX_PAGE_HEIGHT.
@@ -453,7 +503,7 @@ async function captureMode(b, result) {
         const name = `${slug(route)}__${width}__${theme}.png`;
         const shot = { name, route, viewport: width, theme, status: "ok" };
         try {
-          await load(page, route);
+          await load(page, route, theme);
           await shoot(page, join(job.out_dir, "shots", name), width, shot);
           const c = await page.evaluate(pageChecks, { tinyPx: TINY_PX, sample: SAMPLE, maxTargets: MAX_TARGETS });
           const base = { route, viewport: width, theme };
@@ -511,6 +561,9 @@ async function captureMode(b, result) {
           Object.assign(shot, { status: "error", error: errorText(err) });
         }
         result.shots.push(shot);
+        if (job.storybook && shot.status === "ok" && theme === job.themes[0] && width === Math.max(...job.viewports)) {
+          await stateShots(page, route, width, theme, result);
+        }
       }
       await context.close();
     }

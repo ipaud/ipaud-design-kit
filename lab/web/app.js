@@ -433,7 +433,8 @@ for (const input of document.querySelectorAll('input[name="target"], #css-path, 
 // The Visual tab captures pages (/api/visual) or Storybook stories (/api/components),
 // each with its own runs and baseline.
 const storyOf = (route) => (/[?&]id=([^&]+)/.exec(route || "") || [])[1];
-const routeLabel = (route) => (state.space === "components" && storyOf(route)) || route || "";
+const routeLabel = (route) => (state.space === "components" && storyOf(route)
+  && `${storyOf(route)}${/[?&]args=/.test(route) ? " with args" : ""}`) || route || "";
 
 async function loadVisual(selectId) {
   try {
@@ -448,6 +449,12 @@ async function loadVisual(selectId) {
       if (state.space === "components") {
         $("sb-base").value = v.job.base_url;
         state.picked = new Set(v.stories || []);
+        $("sb-args").value = v.args || "";
+        const g = v.globals || {};
+        $("sb-global").value = g.name || "";
+        $("sb-global-light").value = g.light || "light";
+        $("sb-global-dark").value = g.dark || "dark";
+        for (const b of document.querySelectorAll('input[name="state"]')) b.checked = (v.states || []).includes(b.value);
         renderStories();
       } else {
         $("cap-base").value = v.job.base_url;
@@ -514,18 +521,18 @@ function renderShots() {
   const base = state.visual && state.visual.baseline;
   const shots = (run.shots || []).filter((s) => !changedOnly || ["changed", "size-changed", "new"].includes((diffs[s.name] || {}).status));
   $("shots").replaceChildren(...shots.map((s) => {
-    const d = diffs[s.name] || { status: base ? "not compared" : "no baseline" };
+    const d = s.status === "skipped" ? { status: "skipped" } : diffs[s.name] || { status: base ? "not compared" : "no baseline" };
     const enc = encodeURIComponent(s.name);
     const label = d.ratio !== undefined ? `${d.status} · ${(d.ratio * 100).toFixed(2)}% of pixels` : d.status;
     const imgBase = `/api/${state.space}/image`;
     const what = routeLabel(s.route);
-    const frames = s.status !== "ok" ? [el("p", { class: "shot-error", text: s.error || "capture failed" })] : [
-      el("figure", {}, img(`${imgBase}/${run.id}/shots/${enc}`, `${what} at ${s.viewport}px, ${s.theme}`), el("figcaption", { text: "this run" })),
+    const frames = s.status !== "ok" ? [el("p", { class: s.status === "skipped" ? "shot-note" : "shot-error", text: s.note || s.error || "capture failed" })] : [
+      el("figure", {}, img(`${imgBase}/${run.id}/shots/${enc}`, `${what} at ${s.viewport}px, ${s.theme}${s.state ? `, ${s.state}` : ""}`), el("figcaption", { text: "this run" })),
       base && base.shots.includes(s.name) ? el("figure", {}, img(`${imgBase}/baseline/shots/${enc}`, `Baseline of ${what}`), el("figcaption", { text: "baseline" })) : null,
       ["changed", "size-changed"].includes(d.status) ? el("figure", {}, img(`${imgBase}/${run.id}/diff/${enc}`, `Changed pixels in ${what}`), el("figcaption", { text: "difference" })) : null,
     ];
     return el("li", { class: `shot diff-${d.status.replace(/\s+/g, "-")}` },
-      el("h3", {}, el("code", { text: what }), el("span", { text: ` ${s.viewport}px · ${s.theme}` })),
+      el("h3", {}, el("code", { text: what }), el("span", { text: ` ${s.viewport}px · ${s.theme}${s.state ? ` · ${s.state}` : ""}` })),
       el("p", { class: "diff-status", text: label }),
       el("div", { class: "frames" }, ...frames));
   }));
@@ -542,7 +549,17 @@ $("capture-form").addEventListener("submit", async (e) => {
     viewports: [...document.querySelectorAll('input[name="vp"]:checked')].map((b) => Number(b.value)),
     themes: [...document.querySelectorAll('input[name="theme"]:checked')].map((b) => b.value),
   };
-  if (stories) body.stories = [...state.picked];
+  if (stories) {
+    body.stories = [...state.picked];
+    body.args = $("sb-args").value.trim();
+    const name = $("sb-global").value.trim();
+    if (name) body.theme_global = { name, light: $("sb-global-light").value.trim(), dark: $("sb-global-dark").value.trim() };
+    body.states = [...document.querySelectorAll('input[name="state"]:checked')].map((b) => b.value);
+    if (body.args && body.stories.length > MAX_STORIES_PER_CAPTURE / 2) {
+      say(`With args each story is captured twice: pick at most ${MAX_STORIES_PER_CAPTURE / 2}.`, "error");
+      return;
+    }
+  }
   else body.routes = $("cap-routes").value.split("\n").map((r) => r.trim()).filter(Boolean);
   const targets = stories ? body.stories.length : body.routes.length;
   if (!targets) {

@@ -206,6 +206,9 @@ class Build(unittest.TestCase):
         self.assertEqual((card["status"], card["matched_by"]), ("reproduced", []))
         self.assertEqual(r["rules"]["DK_TRANSITION_ALL"]["routes"], ["story button--primary", "story card--glass"])
         self.assertEqual((r["sources"]["story_run"], r["sources"]["storybook_url"]), (story_run["id"], "http://localhost:6006"))
+        with_args = self.story_run(check("DK_TRANSITION_ALL", "transition-all", "pass", [], route("button--primary") + "&args=label:A+b"))
+        self.assertEqual(evidence.build(self.project, scan, None, None, with_args)["rules"]["DK_TRANSITION_ALL"]["routes"],
+                         ["story button--primary with label:A b"])
         passing = self.story_run(check("DK_TRANSITION_ALL", "transition-all", "pass", [], route("button--primary")))
         f = evidence.build(self.project, {"findings": scan["findings"][:1]}, None, None, passing)["findings"][0]
         self.assertEqual((f["status"], f["reason"]), ("not_reproduced", "transition-all passed on story button--primary"))

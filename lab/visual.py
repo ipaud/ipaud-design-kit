@@ -28,7 +28,7 @@ THEMES = ("light", "dark")
 KEEP_RUNS = 10
 CAPTURE_TIMEOUT = 900
 RUN_ID = re.compile(r"\d{8}T\d{9}Z-[0-9a-f]{8}")  # UTC to the millisecond: sorts by time
-SHOT_NAME = re.compile(r"[A-Za-z0-9-]{1,90}__\d{3,4}__(?:light|dark)\.png")
+SHOT_NAME = re.compile(r"[A-Za-z0-9-]{1,90}__\d{3,4}__(?:light|dark)(?:__(?:focus|hover))?\.png")
 INSTALL_HINT = ("Visual verification pending: no Playwright found. In the project run "
                 "`npm i -D playwright` and `npx playwright install chromium`, then reload. The Lab never installs it.")
 
@@ -142,7 +142,13 @@ def validate_job(body: dict) -> dict:
 def saved_job(project: Path, space: str = "") -> dict | None:
     f = space_dir(project, space) / "capture.json"
     try:
-        return validate_job(json.loads(f.read_text())) if f.is_file() and not f.is_symlink() else None
+        raw = json.loads(f.read_text()) if f.is_file() and not f.is_symlink() else None
+        if raw is None:
+            return None
+        job = validate_job(raw)
+        if space and isinstance(raw.get("storybook"), dict):
+            job["storybook"] = raw["storybook"]  # story options, re-checked by components.saved_form
+        return job
     except (OSError, ValueError, RecursionError):
         return None
 
@@ -276,8 +282,11 @@ def image_path(project: Path, source: str, kind: str, name: str, space: str = ""
 
 
 def capture(project: Path, body: dict, playwright_dir: str | None, node: str | None,
-            space: str = "", storybook: bool = False, run_meta: dict | None = None) -> dict:
+            space: str = "", storybook: dict | None = None, run_meta: dict | None = None) -> dict:
+    """storybook: story options (theme global, states) when capturing Storybook stories."""
     job = validate_job(body)
+    if storybook is not None:
+        job["storybook"] = storybook
     st = require_playwright(project, playwright_dir, node)
     root = _ensure_space(project, space)
     runs = root / "runs"
@@ -289,7 +298,8 @@ def capture(project: Path, body: dict, playwright_dir: str | None, node: str | N
     out = runs / run_id
     out.mkdir()
     base = root / "baseline"
-    result, error = run_node(project, st, {**job, "mode": "capture", "out_dir": str(out), "storybook": storybook,
+    result, error = run_node(project, st, {**job, "mode": "capture", "out_dir": str(out),
+                                           "storybook": storybook if storybook is not None else False,
                                            "baseline_dir": str(base) if (base / "baseline.json").is_file() else None})
     record = {"job": job, "status": "error" if error else "ok", "error": error, **(result or {}), **(run_meta or {})}
     if result and any(isinstance(s, dict) and s.get("status") == "error" for s in result.get("shots", [])):

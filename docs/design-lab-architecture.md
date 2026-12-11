@@ -222,6 +222,18 @@ The file (`schema: ipaud-lab-evidence/1`) carries the run and motion comparison 
 
 Not built: tying elements to findings by source maps (the match is by name).
 
+## What 0.14 built: story themes, args and interaction states
+
+Three optional fields in the Storybook form, all checked by `components.py` before the browser starts:
+
+| Field | What it does | Limits |
+|---|---|---|
+| Theme global | the light and dark themes also set a Storybook toolbar global (`&globals=theme:dark`), for projects that theme stories from the toolbar (addon-themes and similar) rather than `prefers-color-scheme`. The route and shot names stay the same | name and values: letters, digits, `-`, `_`, up to 40 |
+| Args | each picked story is captured twice: as is and with these args (`&args=label:Long+label;disabled:!true`), so the variant has its own route, shots and baseline | Storybook's URL syntax only: up to 8 `key:value` pairs in 250 characters, ASCII only, values a word, a number, `!true`, `!false` or `!null`, no `__proto__`/`constructor`/`prototype` keys; at most 15 stories |
+| Interaction states | extra shots named `…__focus.png` / `…__hover.png` of the story's first visible control (`a[href]`, `button`, form fields, `[role=button]`, focusable `[tabindex]`), at the widest viewport in the first theme, each on a fresh load. Focus comes from the keyboard (Tab; `focus()` after a keyboard press when Tab lands elsewhere), so `:focus-visible` styles show | a story with no visible control among its first 50, or one that cannot be hovered or focused within 5 s, gets a `skipped` shot with a note: the run is not marked partial |
+
+The last story capture's args, theme global and states come back into the form. State shots take part in visual regression like any other; render checks still run in the resting state only. Verified against a simulated Storybook preview that reads `globals` and `args` from the URL as Storybook does; not yet against a real Storybook.
+
 ## What 0.13 built: story runs in the rendered evidence
 
 The newest story run that rendered joins the page run and the motion comparison in `evidence.json` (or the one named with `--story-run` / `story_run_id`). Capturing stories keeps each story's file (`importPath` from the index) in `run.json`. A finding is **matched** by a story when that story failed the rule's check and renders the finding's component, by file name: `Button.tsx`, `Button.module.css` and `Button/index.tsx` all belong to `Button.stories.tsx` (without a story file, the title's last part). `matched_by` names the story and the tie (`via: component name 'button'`); the AKOS reason says "in story button--primary of this component". Class and id ties work on story checks as on pages. Generic folder names (`src/index.ts`, `components/styles.css`) tie nothing. It is a name match, not proof: two components with the same name in different folders tie together. Story metadata in `run.json` is read with caps (300-character paths, one name per story), and an unreadable story space never hides the page and motion evidence. Rule status, staleness (against the older of the two runs) and the AKOS contract are unchanged; AKOS needed no change.

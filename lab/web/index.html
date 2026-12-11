@@ -185,6 +185,21 @@
             <legend>Stories</legend>
           </fieldset>
           <p class="fineprint" id="story-count" aria-live="polite">Start Storybook in the project, then load its stories. Each capture takes up to 30.</p>
+          <label>Args for a second shot of each story <input id="sb-args" type="text" autocomplete="off" spellcheck="false" placeholder="disabled: !true; label: A much longer label" aria-describedby="sb-args-help"></label>
+          <p class="fineprint" id="sb-args-help">Optional. Each story is captured as is and with these args (Storybook's key:value pairs, values a word, a number, !true, !false or !null), so at most 15 stories.</p>
+          <fieldset class="theme-global" aria-describedby="sb-global-help">
+            <legend>Theme global</legend>
+            <label class="inline">Name <input id="sb-global" type="text" autocomplete="off" spellcheck="false" placeholder="theme" size="9"></label>
+            <label class="inline">light <input id="sb-global-light" type="text" autocomplete="off" spellcheck="false" value="light" size="7"></label>
+            <label class="inline">dark <input id="sb-global-dark" type="text" autocomplete="off" spellcheck="false" value="dark" size="7"></label>
+          </fieldset>
+          <p class="fineprint" id="sb-global-help">Optional. Name the toolbar global that themes your stories (addon-themes uses <code>theme</code>); the light and dark themes below then set it. Empty: only prefers-color-scheme changes.</p>
+          <fieldset aria-describedby="sb-states-help">
+            <legend>Interaction states</legend>
+            <label class="inline"><input type="checkbox" name="state" value="focus"> keyboard focus</label>
+            <label class="inline"><input type="checkbox" name="state" value="hover"> hover</label>
+          </fieldset>
+          <p class="fineprint" id="sb-states-help">Extra shots of each story's first control, at the widest viewport in the first theme.</p>
         </div>
         <fieldset>
           <legend>Viewports</legend>
