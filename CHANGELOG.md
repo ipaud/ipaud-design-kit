@@ -3,6 +3,16 @@
 All notable changes to the IPAUD Design Kit. Format follows [Keep a Changelog](https://keepachangelog.com/);
 versions follow semver. 0.3.0 to 0.14.0 were built on one local branch before the first publication.
 
+## [0.16.0] — 2026-12-11
+
+### Added
+
+- Page captures measure `state-contrast` too: every visible control of a page is hovered in turn (up to 20, at the widest viewport, in every theme) and its text contrast read once its own transitions end; the Tab walk reads each focused element's text contrast (first theme). One summed check per page and state, with each failing hovered control's resting contrast beside it. Lab only, no static rule. Stories keep their per-control state shots.
+
+### Changed
+
+- Controls with no id or class are labelled by their text in check items (`a "Pricing"` rather than a bare `a`).
+
 ## [0.15.0] — 2026-12-11
 
 ### Added

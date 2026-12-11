@@ -152,8 +152,9 @@ SITE = """<!doctype html><html><head><meta name="viewport" content="width=device
 <body><h1>%s</h1><button class="btn">Buy</button><div class="spin"></div><div class="wide"></div><p class="tiny">x</p></body></html>"""
 
 
-# Seven focus indicators: a pale outline (fails 3:1) and a blue ring with a white offset
-# (passes) are measured. Not measurable: a background tint only, an outline over a
+# Eight focus indicators: a pale outline (fails 3:1), a blue ring with a white offset
+# (passes) and a blue outline whose text fades through a transition on focus (passes; its
+# text fails once the transition ends) are measured. Not measurable: a background tint only, an outline over a
 # gradient, the browser's default ring, a soft glow, and a field whose pale ring is
 # there at rest (focus only changes its border).
 FOCUS_SITE = """<!doctype html><html><head><style>
@@ -164,9 +165,22 @@ body{background:#fff} button,a{display:inline-block;margin:8px}
 .img{background-image:linear-gradient(#000,#333);padding:8px} .over:focus{outline:2px solid #fff}
 .glow:focus{outline:none;box-shadow:0 0 8px 2px #ddd}
 .field{box-shadow:0 0 0 1px #ccc;border:1px solid #999} .field:focus{outline:none;border-color:#00f}
+.dim{background:#fff;color:#000;transition:color .2s} .dim:focus{outline:2px solid #2563eb;color:#bbb}
 </style></head><body><button class="pale">One</button><a class="ring" href="#x">Two</a>
 <button class="tint">Three</button><div class="img"><button class="over">Four</button></div>
-<button class="plain">Five</button><button class="glow">Six</button><input class="field" value="Seven"></body></html>"""
+<button class="plain">Five</button><button class="glow">Six</button><input class="field" value="Seven">
+<button class="dim">Eight</button></body></html>"""
+
+# Hover: a colour that fades on hover (fails), a colour that fades through a transition
+# (fails once it ends), a dark hover (passes), a disabled button (not judged) and a hidden
+# link (not hovered); a link with no class, named by its text, fails.
+HOVER_SITE = """<!doctype html><html><head><style>
+body{background:#fff} a,button{display:inline-block;margin:8px;color:#000;background:#fff;border:1px solid #000}
+.fade:hover{color:#ccc} .slow{transition:color .2s} .slow:hover{color:#ddd} .dark:hover{color:#fff;background:#000}
+.off:hover{color:#eee}
+</style></head><body><button class="fade">One</button><a class="slow" href="#x">Two</a><button class="dark">Three</button>
+<button class="off" disabled>Four</button><a href="#y" style="display:none">Five</a>
+<a href="#z" style="transition:none">Six</a><style>a[href="#z"]:hover{color:#bbb}</style></body></html>"""
 
 
 @unittest.skipUnless(PLAYWRIGHT, "set IPAUD_TEST_PLAYWRIGHT_DIR to a folder with node_modules/playwright")
@@ -187,8 +201,39 @@ class RealCapture(unittest.TestCase):
                 self.assertEqual((fc["status"], fc["rule_id"]), ("fail", "DK_FOCUS_OUTLINE_REMOVED"))
                 self.assertEqual(fc["items"], ["button.pale outline 1.4:1"])
                 self.assertEqual(fc["targets"][0]["classes"], ["pale"])
-                self.assertIn("2 focus indicators measured", fc["detail"])
+                self.assertIn("3 focus indicators measured", fc["detail"])
                 self.assertIn("5 not measurable", fc["detail"])
+                focus = next(c for c in run["checks"] if c["check"] == "state-contrast" and c["state"] == "focus")
+                self.assertEqual((focus["status"], focus["rule_id"]), ("fail", None))
+                self.assertEqual(focus["items"], ["button.dim 1.9:1 focused"])
+                self.assertIn("6 controls focused with text measured; 1 below", focus["detail"])
+                self.assertIn("2 not judged", focus["detail"])  # text over a gradient; an input's value
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_hovered_controls_are_measured_after_their_transitions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site, project = Path(tmp) / "site", Path(tmp) / "app"
+            site.mkdir()
+            project.mkdir()
+            (site / "index.html").write_text(HOVER_SITE)
+            SimpleHTTPRequestHandler.log_message = lambda *a: None
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(site)))
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                run = visual.capture(project, {"base_url": f"http://127.0.0.1:{srv.server_address[1]}", "routes": ["/"],
+                                               "viewports": [1440], "themes": ["light", "dark"]}, PLAYWRIGHT, None)
+                hover = [c for c in run["checks"] if c["check"] == "state-contrast" and c["state"] == "hover"]
+                self.assertEqual([c["theme"] for c in hover], ["light", "dark"])
+                h = hover[0]
+                self.assertEqual((h["status"], h["rule_id"]), ("fail", None))
+                self.assertEqual(h["items"], ["button.fade 1.6:1 hovered, 21.0:1 at rest", "a.slow 1.4:1 hovered, 21.0:1 at rest",
+                                              'a "Six" 1.9:1 hovered, 21.0:1 at rest'])
+                self.assertEqual([t["classes"] for t in h["targets"]], [["fade"], ["slow"], []])
+                self.assertIn("4 controls hovered with text measured; 3 below", h["detail"])
+                self.assertIn("1 not judged", h["detail"])
+                self.assertNotIn("could not", h["detail"])
             finally:
                 srv.shutdown()
                 srv.server_close()
