@@ -3,6 +3,12 @@
 All notable changes to the IPAUD Design Kit. Format follows [Keep a Changelog](https://keepachangelog.com/);
 versions follow semver. 0.3.0 to 0.14.0 were built on one local branch before the first publication.
 
+## [0.17.0] — 2026-12-11
+
+### Added
+
+- `focus-obscured` render check (WCAG 2.4.11 Focus Not Obscured, AA): during the Tab walk each focused element is hit-tested at nine points; it fails when other content that paints something (a sticky header, a cookie bar) covers all of them. Partly hidden elements and elements outside the viewport when focused (closed drawers) are counted, not failed; invisible click-catchers (in any colour syntax), the element's own label, and transparent, visually hidden (`sr-only`) or `pointer-events: none` controls are not counted against it. Measured after smooth scrolling stops. Pages and stories, Lab only (no static rule).
+
 ## [0.16.0] — 2026-12-11
 
 ### Added

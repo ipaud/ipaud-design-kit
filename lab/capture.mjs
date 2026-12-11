@@ -352,11 +352,71 @@ function stateContrast(el, { indicator }) {
 const fmt = (n) => `${n.toFixed(1)}:1`;
 const INDICATOR_RATIO = 3;
 
+// WCAG 2.4.11 Focus Not Obscured: is the focused element entirely hidden by other content
+// (a sticky header, a cookie bar)? Nine points inside its part in the viewport are hit-tested;
+// a hit counts as covering only when that content paints something (a background, an image,
+// text) and is not the element, its ancestor or its label. Invisible, visually hidden (2px or
+// less, clipped) and pointer-events: none elements are not judged: hit-testing passes through them.
+function focusObscured(el) {
+  const ctx = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+  const alpha = (c) => {  // any CSS colour syntax Chrome serialises (rgba, oklab, color(), …)
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = "rgba(0, 0, 0, 0)";
+    ctx.fillStyle = c;
+    ctx.fillRect(0, 0, 1, 1);
+    return ctx.getImageData(0, 0, 1, 1).data[3];
+  };
+  const name = (n) => `${n.tagName.toLowerCase()}${n.id ? `#${n.id.slice(0, 100)}` : ""}` +
+    `${[...n.classList].slice(0, 2).map((c) => `.${c.slice(0, 100)}`).join("")}`;
+  const r = el.getBoundingClientRect();
+  let faded = false;
+  for (let p = el; p; p = p.parentElement) if (parseFloat(getComputedStyle(p).opacity) === 0) faded = true;
+  const own = getComputedStyle(el);
+  if (r.width <= 2 || r.height <= 2 || faded || own.visibility === "hidden" || own.pointerEvents === "none" ||
+    own.clip !== "auto") return { state: "unmeasured" };
+  const x0 = Math.max(0, r.left), x1 = Math.min(innerWidth, r.right);
+  const y0 = Math.max(0, r.top), y1 = Math.min(innerHeight, r.bottom);
+  if (x1 - x0 < 1 || y1 - y0 < 1) return { state: "offscreen" };
+  const labels = [...(el.labels || [])];
+  const paints = (hit) => {
+    for (let p = hit; p && !p.contains(el); p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (parseFloat(s.opacity) === 0 || s.visibility === "hidden") return false;
+      if (s.backgroundImage !== "none" || alpha(s.backgroundColor) > 0) return true;
+      if (/^(img|video|canvas|svg|iframe|picture)$/i.test(p.tagName)) return true;
+      if ([...p.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim())) return true;
+    }
+    return false;
+  };
+  const covers = (hit) => hit && !el.contains(hit) && !hit.contains(el) && !labels.some((l) => l.contains(hit)) && paints(hit);
+  let covered = 0;
+  let by = null;
+  for (const fx of [0.1, 0.5, 0.9]) {
+    for (const fy of [0.1, 0.5, 0.9]) {
+      const hit = document.elementFromPoint(x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy);
+      if (covers(hit)) { covered++; by = by || name(hit); }
+    }
+  }
+  return { state: covered === 9 ? "hidden" : covered ? "partly" : "clear", by };
+}
+
+// Until the page stops scrolling (two animation frames at the same offset, at most ~1 s).
+const scrollSettled = async () => {
+  let last = "";
+  for (let i = 0, same = 0; i < 60 && same < 2; i++) {
+    await new Promise(requestAnimationFrame);
+    const now = `${scrollX},${scrollY}`;
+    same = now === last ? same + 1 : 0;
+    last = now;
+  }
+};
+
 async function focusCheck(page) {
   const missing = [];
   const targets = [];
   const contrast = { measured: 0, unmeasured: 0, items: [], targets: [], count: 0 };
   const text = tally();
+  const hidden = { measured: 0, partly: 0, offscreen: 0, unmeasured: 0, count: 0, items: [], targets: [] };
   let visited = 0;
   for (let i = 0; i < MAX_TABS; i++) {
     await page.keyboard.press("Tab");
@@ -388,6 +448,22 @@ async function focusCheck(page) {
     const m = await handle.evaluate(stateContrast, { indicator: r.visible && { outline: r.outlineChanged, shadow: r.shadowChanged } })
       .then((v) => v, () => null).finally(() => handle.dispose());
     if (m) tallyText(text, m, "focused");
+    await page.evaluate(scrollSettled).catch(() => {});  // smooth scrolling moves the element after Tab
+    const active = await page.evaluateHandle(() => document.activeElement);
+    const o = await active.evaluate(focusObscured).then((v) => v, () => null).finally(() => active.dispose());
+    if (!o || o.state === "unmeasured") {
+      hidden.unmeasured++;
+    } else if (o.state === "offscreen") {
+      hidden.offscreen++;  // a closed drawer or a moved-away link: a focus-visibility question, not 2.4.11
+    } else {
+      hidden.measured++;
+      if (o.state === "partly") hidden.partly++;
+      if (o.state === "hidden") {
+        hidden.count++;
+        if (hidden.items.length < SAMPLE) hidden.items.push(`${r.selector} hidden by ${o.by}`);
+        if (hidden.targets.length < MAX_TARGETS) hidden.targets.push(r.target);
+      }
+    }
     if (!r.visible) {
       missing.push(r.selector);
       targets.push(r.target);
@@ -407,7 +483,7 @@ async function focusCheck(page) {
     }
   }
   return { visited, items: [...new Set(missing)].slice(0, SAMPLE), count: missing.length, targets: targets.slice(0, MAX_TARGETS),
-    contrast, text };
+    contrast, text, hidden };
 }
 
 // Text contrast of controls in a state, summed over a page.
@@ -765,6 +841,14 @@ async function captureMode(b, result) {
                 "the browser's default ring, a soft or offset shadow, or an image behind)" : ""}`,
               items: fc.items, targets: fc.targets });
             if (!job.storybook) result.checks.push(stateCheck(base, "focus", f.text, f.visited === MAX_TABS ? `${MAX_TABS} Tab stops` : ""));
+            const fh = f.hidden;
+            result.checks.push({ ...base, check: "focus-obscured", rule_id: null,
+              status: fh.count ? "fail" : fh.measured ? "pass" : "n/a",
+              detail: `${count(fh.measured, "focused element", "focused elements")} hit-tested; ${fh.count} entirely hidden by other content ` +
+                `(WCAG 2.4.11)${fh.partly ? `; ${fh.partly} partly hidden` : ""}` +
+                `${fh.offscreen ? `; ${fh.offscreen} outside the viewport when focused (a closed drawer or a moved-away link: check by hand)` : ""}` +
+                `${fh.unmeasured ? `; ${fh.unmeasured} not judged (visually hidden, transparent or not hit-testable)` : ""}`,
+              items: fh.items, targets: fh.targets });
           }
         } catch (err) {
           Object.assign(shot, { status: "error", error: errorText(err) });

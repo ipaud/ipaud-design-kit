@@ -222,6 +222,12 @@ The file (`schema: ipaud-lab-evidence/1`) carries the run and motion comparison 
 
 Not built: tying elements to findings by source maps (the match is by name).
 
+## What 0.17 built: focus not obscured
+
+`focus-obscured` (WCAG 2.4.11, AA) runs inside the `focus-visible` Tab walk (widest viewport, first theme; pages and stories). For each focused element, once the page stops scrolling (smooth scrolling) and its focus transitions settle, nine points spread over its part inside the viewport are hit-tested with `elementFromPoint`. A hit covers the element when it is not the element, a descendant, an ancestor or one of its `<label>`s, and when it, or an ancestor not shared with the element, paints something: a background colour with any alpha (read through a canvas, so `oklab(… / 0)` counts as transparent) or image, an image, video, canvas or SVG, or its own text. All nine covered fails; some covered is counted as partly hidden (2.4.12, AAA: reported, not failed). An element entirely outside the viewport when focused (a closed drawer, a link moved off-screen) is counted apart and not failed: that is a focus-visibility question to check by hand. Elements 2px or smaller, with `clip`, `opacity: 0`, `visibility: hidden` or `pointer-events: none` are not judged: hit-testing passes through them (an `sr-only` checkbox styled through a sibling would otherwise read as hidden by its own decoration). Lab only (`rule_id: null`).
+
+Limits: a covering layer that is itself translucent still counts as covering; content scrolled under a sticky header is found only where Tab's own scroll leaves it (the walk goes forward only); narrow viewports and the dark theme are not walked.
+
 ## What 0.16 built: state contrast on pages
 
 Page captures (not stories) add two `state-contrast` checks per route, with the same measure as the story check (text against the control's own background over what is behind it; 4.5:1, or 3:1 for large text; disabled and faded controls not judged):
