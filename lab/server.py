@@ -180,12 +180,16 @@ class Lab:
 
     def export(self, body: dict, write: bool) -> dict:
         tokens = tk.validate(body.get("tokens"))
-        if body.get("target") == "css":
-            target = tk.resolve_target(self.project, body.get("path") or "tokens.css", ".css")
+        dark_style = tk.check_dark_style(body.get("dark_style") or ".dark")
+        if body.get("target") in ("css", "tailwind"):
+            css = body["target"] == "css"
+            default, suffix, header = ("tokens.css", ".css", tk.CSS_HEADER) if css else \
+                ("tailwind.tokens.cjs", ".cjs", tk.TW_HEADER)
+            target = tk.resolve_target(self.project, body.get("path") or default, suffix)
             existing = tk.read_existing(target)
-            if existing is not None and not existing.startswith(tk.CSS_HEADER):
+            if existing is not None and not existing.startswith(header):
                 raise tk.ExportError(f"{target.name} was not written by the Lab; export to a new file instead")
-            content = tk.render_css(tokens)
+            content = (tk.render_css if css else tk.render_tailwind)(tokens, dark_style)
         elif body.get("target") == "design-md":
             target = tk.resolve_target(self.project, "DESIGN.md", ".md")
             profile = body.get("profile") or None
@@ -194,7 +198,7 @@ class Lab:
             existing = tk.read_existing(target)
             content = tk.merge_design_md(existing, tokens, profile)
         else:
-            raise tk.ExportError("target must be 'css' or 'design-md'")
+            raise tk.ExportError("target must be 'css', 'tailwind' or 'design-md'")
         rel = target.relative_to(self.project).as_posix()
         if write:
             if body.get("confirm") is not True:

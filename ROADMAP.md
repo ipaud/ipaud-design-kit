@@ -2,12 +2,13 @@
 
 Last reviewed: 2026-12-11.
 
-## Now (0.10.0, local branch `feat/akos-bridge`)
+## Now (0.11.0, local branch `feat/akos-bridge`)
 
 - AKOS bridge and standalone runner; all 12 v0.2 rules ported to the AKOS contract; 35 benchmark cases; design profiles contract.
 - Design Lab phases 1-2: Audit Viewer (scan JSON, AKOS review history) and Tokens Studio with `tokens.css` / `DESIGN.md` exports (`lab/`).
 - Design Lab phase 3: capture with the user's own Playwright, render checks for four floor rules, visual regression against an approved baseline.
 - Rendered evidence: render checks and the motion comparison tied to static findings (`matched`, `reproduced`, `not_reproduced`, `untested`) in the Audit view and `.ipaud/lab/evidence.json`.
+- Token export follows the project's dark convention (`.dark`, `[data-*="dark"]`, media query only) and can write a Tailwind v3 theme extension that points at the variables.
 - AKOS reads the rendered evidence: `evidence.json` follows AKOS's external evidence contract and `scan.py --evidence` passes it to `akos rules run`, which attaches it as `observed` without re-scoring (AKOS branch `feat/external-rule-roots`, ADR 0002).
 - Render checks for five more rules (transition-all, gradient-text, glass-contrast with reduced transparency, radius and shadow scales), feeding the same evidence file.
 - CI: `scripts/check.sh` in two jobs, standalone (no AKOS, no Playwright) and full (AKOS pinned by commit, Playwright pinned by lockfile, no skipped tests allowed).
@@ -23,7 +24,6 @@ Last reviewed: 2026-12-11.
 ## Later
 
 - Component Lab (framework-specific mounting); comparing two design profiles once profiles carry token sets.
-- Token export: a selector option for projects that switch themes with `[data-theme]` or the media query only; Tailwind v3 config themes.
 
 ## Won't do now
 

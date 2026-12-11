@@ -1,6 +1,8 @@
 import http.client
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -92,6 +94,67 @@ class TokenModel(unittest.TestCase):
                              {"name": "--a", "value": "black", "mode": "dark", "role": "color"}])
         self.assertIn(":root {\n  /* color */\n  --a: red;\n  /* radius */\n  --b: 2px;\n}", css)
         self.assertIn(".dark {\n  /* color */\n  --a: black;\n}", css)
+
+    def test_dark_tokens_follow_the_chosen_style_and_nothing_else(self):
+        toks = [{"name": "--a", "value": "red", "mode": "light", "role": "color"},
+                {"name": "--a", "value": "black", "mode": "dark", "role": "color"}]
+        self.assertIn('\n[data-theme="dark"] {\n  /* color */\n  --a: black;\n}',
+                      tk.render_css(toks, '[data-theme="dark"]'))
+        media = tk.render_css(toks, "media")
+        self.assertIn("@media (prefers-color-scheme: dark) {\n  :root {\n    /* color */\n    --a: black;\n  }\n}", media)
+        self.assertNotIn(".dark", media)
+        for bad in (".x{} *{color:red}", "[data-theme=dark]", "", None):
+            with self.subTest(bad=bad), self.assertRaises(tk.ExportError):
+                tk.render_css(toks, bad)
+
+    def test_extract_reports_the_projects_dark_convention(self):
+        cases = {".dark": ".dark { --bg: #000; }",
+                 '[data-theme="dark"]': "html[data-theme='dark'] { --bg: #000; } :root { --x: 1px; }",
+                 '[data-mode="dark"]': ':root[data-mode="dark"] { --bg: #000; }',
+                 "media": "@media (prefers-color-scheme: dark) { :root { --bg: #000; } }"}
+        for style, css in cases.items():
+            with self.subTest(style=style):
+                (self.project / "src" / "theme.css").write_text(css)
+                self.assertEqual(tk.extract(self.project)["dark_style"], style)
+
+    def test_tailwind_v3_theme_points_at_the_variables(self):
+        toks = [{"name": "--primary", "value": "222 47% 11%", "mode": "light", "role": "color"},
+                {"name": "--primary", "value": "210 40% 98%", "mode": "dark", "role": "color"},
+                {"name": "--color-ink", "value": "#111", "mode": "light", "role": "color"},
+                {"name": "--ring", "value": "59 130 246", "mode": "light", "role": "color"},
+                {"name": "--radius", "value": "0.5rem", "mode": "light", "role": "radius"},
+                {"name": "--radius-lg", "value": "1rem", "mode": "light", "role": "radius"},
+                {"name": "--shadow-sm", "value": "0 1px 2px #0003", "mode": "light", "role": "shadow"},
+                {"name": "--font-sans", "value": "Inter, sans-serif", "mode": "light", "role": "font"},
+                {"name": "--duration-fast", "value": "150ms", "mode": "light", "role": "motion"},
+                {"name": "--ease-out", "value": "cubic-bezier(0.2, 0, 0, 1)", "mode": "light", "role": "motion"},
+                {"name": "--colors-ink", "value": "#222", "mode": "light", "role": "color"},
+                {"name": "--h1", "value": "2rem", "mode": "light", "role": "size"},
+                {"name": "--overlay", "value": "0 0% 0% / 0.5", "mode": "light", "role": "color"},
+                {"name": "--motion-base", "value": "0.2s ease", "mode": "light", "role": "motion"},
+                {"name": "--spacing", "value": "4px", "mode": "light", "role": "space"},
+                {"name": "--__proto__", "value": "#000", "mode": "light", "role": "color"}]
+        js = tk.render_tailwind(toks, '[data-theme="dark"]')
+        self.assertTrue(js.startswith(tk.TW_HEADER))
+        self.assertIn("""darkMode: ["class", '[data-theme="dark"]']""", js)
+        self.assertIn("Not mapped (no Tailwind key, or the key was taken): "
+                      "--__proto__, --colors-ink, --h1, --motion-base, --spacing", js)
+        self.assertNotIn("222 47%", js)  # values stay in the CSS
+        theme = json.loads(js.split("module.exports = ", 1)[1].rstrip().rstrip(";"))
+        self.assertEqual(theme, {
+            "colors": {"primary": "hsl(var(--primary) / <alpha-value>)", "ink": "var(--color-ink)",
+                       "ring": "rgb(var(--ring) / <alpha-value>)", "overlay": "var(--overlay)"},
+            "borderRadius": {"DEFAULT": "var(--radius)", "lg": "var(--radius-lg)"},
+            "boxShadow": {"sm": "var(--shadow-sm)"}, "fontFamily": {"sans": "var(--font-sans)"},
+            "transitionDuration": {"fast": "var(--duration-fast)"},
+            "transitionTimingFunction": {"out": "var(--ease-out)"}})
+        self.assertIn('darkMode: "media"', tk.render_tailwind(toks, "media"))
+        if shutil.which("node"):  # the file is a module Node can load
+            f = self.project / "tailwind.tokens.cjs"
+            f.write_text(js)
+            out = subprocess.run(["node", "-e", f"process.stdout.write(JSON.stringify(require({json.dumps(str(f))})))"],
+                                 capture_output=True, text=True, check=True).stdout
+            self.assertEqual(json.loads(out), theme)
 
     def test_design_md_merge_keeps_everything_outside_the_section(self):
         toks = [{"name": "--a", "value": "a|b", "mode": "light", "role": "other"}]
@@ -270,6 +333,21 @@ class LabServer(unittest.TestCase):
         res, data = self.request("POST", "/api/export/preview",
                                  {"target": "design-md", "profile": "apple-pro", "tokens": toks})
         self.assertIn("+design_profile: apple-pro", json.loads(data)["diff"])
+
+    def test_tailwind_export_writes_a_lab_file_only(self):
+        toks = [{"name": "--primary", "value": "222 47% 11%", "mode": "light", "role": "color"}]
+        body = {"target": "tailwind", "tokens": toks, "dark_style": "media"}
+        res, data = self.request("POST", "/api/export/preview", body)
+        p = json.loads(data)
+        self.assertEqual(p["path"], "tailwind.tokens.cjs")
+        self.assertIn('+    "primary": "hsl(var(--primary) / <alpha-value>)"', p["diff"])
+        res, data = self.request("POST", "/api/export", {**body, "base_sha256": None, "confirm": True})
+        self.assertEqual(json.loads(data)["written"], "tailwind.tokens.cjs")
+        (self.project / "tailwind.config.cjs").write_text("module.exports = {}\n")
+        for bad in ({"path": "tailwind.config.cjs"}, {"path": "x.js"}, {"dark_style": "body{}"}):
+            with self.subTest(bad=bad):
+                res, _ = self.request("POST", "/api/export/preview", {**body, **bad})
+                self.assertEqual(res.status, 400)
 
     def test_odd_review_json_shows_as_corrupt(self):
         bad = self.project / ".akos" / "reviews" / "20261203T100000Z-ux-cc33"

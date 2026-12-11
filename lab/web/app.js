@@ -292,8 +292,12 @@ async function openReport(id) {
 async function loadTokens() {
   say("Reading tokens…");
   try {
-    const { tokens, files_read } = await api("/api/tokens");
+    const { tokens, files_read, dark_style } = await api("/api/tokens");
     state.tokens = tokens.map((t) => ({ ...t, initial: t.value }));
+    $("dark-style").value = dark_style;
+    $("dark-style-note").textContent = tokens.some((t) => t.mode === "dark")
+      ? `Preset to ${dark_style === "media" ? "the media query" : dark_style}, where this project's dark tokens are now.`
+      : "No dark tokens found; .dark is the Tailwind and shadcn default.";
     state.original = JSON.stringify(tokens);
     renderTokens();
     say(`${tokens.length} tokens from ${files_read} stylesheets.`);
@@ -367,7 +371,8 @@ function exportBody() {
   const target = document.querySelector('input[name="target"]:checked').value;
   return {
     target,
-    path: $("css-path").value.trim(),
+    path: (target === "tailwind" ? $("tw-path") : $("css-path")).value.trim(),
+    dark_style: $("dark-style").value,
     profile: $("profile").value || null,
     tokens: state.tokens.map(({ name, value, mode, role }) => ({ name, value, mode, role })),
   };
@@ -408,8 +413,12 @@ $("write").addEventListener("click", async () => {
   }
 });
 
-for (const input of document.querySelectorAll('input[name="target"], #css-path, #profile')) {
-  input.addEventListener("change", () => { state.preview = null; $("write").disabled = true; });
+for (const input of document.querySelectorAll('input[name="target"], #css-path, #tw-path, #dark-style, #profile')) {
+  input.addEventListener("change", () => {
+    state.preview = null;
+    $("write").disabled = true;
+    $("dark-style").disabled = exportBody().target === "design-md";  // the DESIGN.md table has no selectors
+  });
 }
 
 // --- visual ---------------------------------------------------------------

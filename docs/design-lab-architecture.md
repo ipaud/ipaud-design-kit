@@ -70,7 +70,8 @@ Run: `python3 lab/server.py <project> [--port N] [--scan-mode auto|akos|standalo
 
 ### Exports
 
-- `tokens.css`: `:root` for light, `.dark` for dark, grouped by role. Path chosen by the user, relative, `.css`, inside the project.
+- `tokens.css`: `:root` for light; dark under `.dark`, a `[data-theme|mode|color-scheme|appearance="dark"]` attribute, or `@media (prefers-color-scheme: dark) { :root }` alone, grouped by role. The choice is preset to where the project's dark tokens already are (`dark_style` from the token reader) and comes from a fixed list, so no request text becomes a selector. Path chosen by the user, relative, `.css`, inside the project.
+- `tailwind.tokens.cjs` (0.11): a Tailwind v3 theme extension whose keys point at the variables (`colors.primary: hsl(var(--primary) / <alpha-value>)` for shadcn-style triplets, `borderRadius.DEFAULT: var(--radius)`, shadows, spacing, font families, durations and easings). Values stay in the CSS, so themes keep switching through it; the header says which `darkMode` matches the chosen dark selector (`["class", selector]`, Tailwind 3.2+) and to spread the file into `extend` next to the project's own keys. `<alpha-value>` (opacity modifiers such as `bg-primary/50`) needs Tailwind 3.3+ and applies only to bare HSL or RGB triplets; other colours map to plain `var()`. Values that fit no single key (`0.2s ease`, a bare `--spacing`) are listed as not mapped. Only validated names reach the file, as JSON strings, because the project's build will execute it. Size and other tokens have no unambiguous Tailwind key and are listed as not mapped. Only a file the Lab wrote (header line) is replaced.
 - `DESIGN.md`: only the block between `<!-- ipaud-lab:tokens:start -->` and `<!-- ipaud-lab:tokens:end -->` is replaced (appended if missing); with a profile chosen, the `design_profile:` key too. Everything else stays byte for byte. Unmatched markers refuse the export.
 
 ### Security model

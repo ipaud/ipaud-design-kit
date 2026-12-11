@@ -125,9 +125,21 @@
           <legend>Target</legend>
           <label class="inline"><input type="radio" name="target" value="css" checked> CSS variables to
             <input id="css-path" value="tokens.css" aria-label="CSS file path, relative to the project"></label>
+          <label class="inline"><input type="radio" name="target" value="tailwind"> Tailwind v3 theme (keys that point at the variables) to
+            <input id="tw-path" value="tailwind.tokens.cjs" aria-label="Tailwind theme file path, relative to the project"></label>
           <label class="inline"><input type="radio" name="target" value="design-md"> Token section of <code>DESIGN.md</code>, design profile
             <select id="profile"><option value="">keep current</option></select></label>
         </fieldset>
+        <label class="inline">Dark tokens under
+          <select id="dark-style" aria-describedby="dark-style-note">
+            <option value=".dark">.dark class</option>
+            <option value='[data-theme="dark"]'>[data-theme="dark"]</option>
+            <option value='[data-mode="dark"]'>[data-mode="dark"]</option>
+            <option value='[data-color-scheme="dark"]'>[data-color-scheme="dark"]</option>
+            <option value='[data-appearance="dark"]'>[data-appearance="dark"]</option>
+            <option value="media">prefers-color-scheme media query only</option>
+          </select></label>
+        <p class="fineprint" id="dark-style-note"></p>
         <div class="actions">
           <button id="preview">Preview</button>
           <button class="primary" id="write" disabled>Write file</button>
