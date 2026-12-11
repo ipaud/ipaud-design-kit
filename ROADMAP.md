@@ -2,7 +2,7 @@
 
 Last reviewed: 2026-12-11.
 
-## Now (0.14.0, local branch `feat/akos-bridge`)
+## Now (0.16.0, public at `ipaud/ipaud-design-kit`)
 
 - AKOS bridge and standalone runner; all 12 v0.2 rules ported to the AKOS contract; 35 benchmark cases; design profiles contract.
 - Design Lab phases 1-2: Audit Viewer (scan JSON, AKOS review history) and Tokens Studio with `tokens.css` / `DESIGN.md` exports (`lab/`).
@@ -14,16 +14,16 @@ Last reviewed: 2026-12-11.
 - Render checks for five more rules (transition-all, gradient-text, glass-contrast with reduced transparency, radius and shadow scales), feeding the same evidence file.
 - CI: `scripts/check.sh` in two jobs, standalone (no AKOS, no Playwright) and full (AKOS pinned by commit, Playwright pinned by lockfile, no skipped tests allowed).
 - Design Lab phase 4: Motion Lab (static inventory, curves, durations, rendered reduced-motion comparison) and Style Comparator (routes before and after token edits, in the browser only).
+- Contrast in states: `focus-contrast` (what focus adds, 3:1) on pages and stories; `state-contrast` (text, 4.5:1) for story state shots and, since 0.16, summed per page for hover (every visible control, up to 20) and focus (the Tab walk).
 - Needs AKOS 1.21.0 or later for akos mode and the evidence hand-off (released 2026-12-11; CI pins its commit).
 
 ## Next
 
 - Real-project evidence for `DK_GRADIENT_TEXT` and `DK_GENERIC_COPY` (no hits yet outside the corpus).
-- Publish 0.14.0: push to `ipaud/ipaud-design-kit` (public, MIT) once AKOS 1.21.0 is released, point the CI pin at that release and see both CI jobs pass on GitHub.
 
 ## Later
 
-- Component Lab, next: per-story args, play functions, focus-indicator area (WCAG 2.4.13) and state contrast on pages; a harness for projects without Storybook. Comparing two design profiles once profiles carry token sets.
+- Component Lab, next: per-story args, play functions, focus-indicator area (WCAG 2.4.13), states that need a click (open menus, pressed); a harness for projects without Storybook. Comparing two design profiles once profiles carry token sets.
 - Run the Component Lab against a real project's Storybook (tested on a simulated preview so far).
 
 ## Won't do now

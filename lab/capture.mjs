@@ -337,7 +337,10 @@ function stateContrast(el, { indicator }) {
       }
     }
   }
-  const label = `${el.tagName.toLowerCase()}${el.id ? `#${el.id.slice(0, 100)}` : ""}${[...el.classList].slice(0, 2).map((c) => `.${c.slice(0, 100)}`).join("")}`;
+  const named = `${el.id ? `#${el.id.slice(0, 100)}` : ""}${[...el.classList].slice(0, 2).map((c) => `.${c.slice(0, 100)}`).join("")}`;
+  // A control with no id or class is told apart by its text: `a "Pricing"`.
+  const words = !named && (el.innerText || el.value || el.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ").slice(0, 30);
+  const label = `${el.tagName.toLowerCase()}${named}${words ? ` "${words}"` : ""}`;
   return {
     label, target: { tag: el.tagName.toLowerCase(), id: el.id.slice(0, 100), classes: [...el.classList].slice(0, 12).map((c) => c.slice(0, 100)) },
     text, textWhy,
@@ -353,6 +356,7 @@ async function focusCheck(page) {
   const missing = [];
   const targets = [];
   const contrast = { measured: 0, unmeasured: 0, items: [], targets: [], count: 0 };
+  const text = tally();
   let visited = 0;
   for (let i = 0; i < MAX_TABS; i++) {
     await page.keyboard.press("Tab");
@@ -379,15 +383,19 @@ async function focusCheck(page) {
     });
     if (!r) break;
     visited++;
+    const handle = await page.evaluateHandle(() => document.activeElement);
+    await handle.evaluate(settled, SETTLE_MS).catch(() => {});  // focus styles that transition
+    const m = await handle.evaluate(stateContrast, { indicator: r.visible && { outline: r.outlineChanged, shadow: r.shadowChanged } })
+      .then((v) => v, () => null).finally(() => handle.dispose());
+    if (m) tallyText(text, m, "focused");
     if (!r.visible) {
       missing.push(r.selector);
       targets.push(r.target);
       continue;
     }
-    const handle = await page.evaluateHandle(() => document.activeElement);
-    const m = await handle.evaluate(stateContrast, { indicator: { outline: r.outlineChanged, shadow: r.shadowChanged } })
-      .finally(() => handle.dispose());
-    if (m.indicator.ratio === undefined) {
+    if (!m) {
+      contrast.unmeasured++;
+    } else if (m.indicator.ratio === undefined) {
       contrast.unmeasured++;
     } else {
       contrast.measured++;
@@ -399,7 +407,30 @@ async function focusCheck(page) {
     }
   }
   return { visited, items: [...new Set(missing)].slice(0, SAMPLE), count: missing.length, targets: targets.slice(0, MAX_TARGETS),
-    contrast };
+    contrast, text };
+}
+
+// Text contrast of controls in a state, summed over a page.
+const tally = () => ({ measured: 0, unmeasured: 0, skipped: 0, count: 0, items: [], targets: [] });
+function tallyText(t, m, verb, rest) {
+  if (!m.text) { t.unmeasured++; return; }
+  t.measured++;
+  if (m.text.ratio >= m.text.needed) return;
+  t.count++;
+  if (t.items.length < SAMPLE) {
+    t.items.push(`${m.label} ${fmt(m.text.ratio)} ${verb}${rest && rest.text ? `, ${fmt(rest.text.ratio)} at rest` : ""}`);
+  }
+  if (t.targets.length < MAX_TARGETS) t.targets.push(m.target);
+}
+
+function stateCheck(base, state, t, cap) {
+  const verb = state === "focus" ? "focused" : "hovered";
+  return { ...base, state, check: "state-contrast", rule_id: null,
+    status: t.count ? "fail" : t.measured ? "pass" : "n/a",
+    detail: `${count(t.measured, "control", "controls")} ${verb} with text measured; ${t.count} below the WCAG ratio when ${verb}` +
+      `${t.unmeasured ? `; ${t.unmeasured} not judged (disabled, faded by opacity, no text, or an image or gradient behind)` : ""}` +
+      `${t.skipped ? `; ${t.skipped} could not be ${verb}` : ""}${cap ? ` (first ${cap})` : ""}`,
+    items: t.items, targets: t.targets };
 }
 
 // Every element that animates or transitions, with its computed timing.
@@ -600,6 +631,56 @@ async function stateShots(page, route, width, theme, result) {
   }
 }
 
+// Hover each visible control of a page in turn and read its text contrast once its own
+// transitions end (capped at SETTLE_MS; infinite animations are not waited for).
+const MAX_HOVER = 20;
+const HOVER_TIMEOUT = 1000;
+const settled = (el, ms) => Promise.race([
+  Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect && a.effect.getTiming().iterations !== Infinity)
+    .map((a) => a.finished.catch(() => {}))),
+  new Promise((r) => setTimeout(r, ms)),
+]);
+
+// Park the pointer on a viewport point with no control under it, so nothing stays hovered.
+async function parkPointer(page) {
+  const p = await page.evaluate((sel) => {
+    for (let y = 2; y < innerHeight; y += 40) {
+      for (let x = 2; x < innerWidth; x += 40) {
+        const el = document.elementFromPoint(x, y);
+        if (!el || !el.closest(sel)) return [x, y];
+      }
+    }
+    return [0, 0];
+  }, INTERACTIVE).catch(() => [0, 0]);
+  await page.mouse.move(p[0], p[1]).catch(() => {});
+}
+
+async function hoverCheck(page) {
+  const t = tally();
+  const all = page.locator(INTERACTIVE);
+  const total = await all.count();
+  const n = Math.min(total, MAX_CONTROLS);
+  let tried = 0;
+  let i = 0;
+  for (; i < n && tried < MAX_HOVER; i++) {
+    const control = all.nth(i);
+    if (!(await control.isVisible().catch(() => false))) continue;
+    tried++;
+    try {
+      await parkPointer(page);  // the previous control may cover or contain this one
+      await control.evaluate(settled, SETTLE_MS);
+      const rest = await control.evaluate(stateContrast, { indicator: false });
+      await control.hover({ timeout: HOVER_TIMEOUT });
+      await control.evaluate(settled, SETTLE_MS);
+      tallyText(t, await control.evaluate(stateContrast, { indicator: false }), "hovered", rest);
+    } catch {
+      t.skipped++;  // covered by an overlay, moved or re-rendered: not hovered, not judged
+    }
+  }
+  await parkPointer(page);  // the Tab walk runs next on this page
+  return { ...t, cap: i < n ? `${MAX_HOVER} visible controls` : total > MAX_CONTROLS ? `${MAX_CONTROLS} controls` : "" };
+}
+
 // Full-page screenshot, clipped (and marked) past MAX_PAGE_HEIGHT.
 async function shoot(page, path, width, record) {
   const height = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -665,6 +746,11 @@ async function captureMode(b, result) {
               }
             }
           }
+          // Pages: hover every visible control (stories shoot their first control instead).
+          if (!job.storybook && width === Math.max(...job.viewports)) {
+            const h = await hoverCheck(page);
+            result.checks.push(stateCheck(base, "hover", h, h.cap));
+          }
           if (theme === job.themes[0] && width === Math.max(...job.viewports)) {
             const f = await focusCheck(page);
             result.checks.push({ ...base, check: "focus-visible", rule_id: "DK_FOCUS_OUTLINE_REMOVED",
@@ -678,6 +764,7 @@ async function captureMode(b, result) {
                 `${fc.count} below ${INDICATOR_RATIO}:1${fc.unmeasured ? `; ${fc.unmeasured} not measurable (no outline or ring added on focus, ` +
                 "the browser's default ring, a soft or offset shadow, or an image behind)" : ""}`,
               items: fc.items, targets: fc.targets });
+            if (!job.storybook) result.checks.push(stateCheck(base, "focus", f.text, f.visited === MAX_TABS ? `${MAX_TABS} Tab stops` : ""));
           }
         } catch (err) {
           Object.assign(shot, { status: "error", error: errorText(err) });

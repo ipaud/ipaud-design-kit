@@ -222,6 +222,17 @@ The file (`schema: ipaud-lab-evidence/1`) carries the run and motion comparison 
 
 Not built: tying elements to findings by source maps (the match is by name).
 
+## What 0.16 built: state contrast on pages
+
+Page captures (not stories) add two `state-contrast` checks per route, with the same measure as the story check (text against the control's own background over what is behind it; 4.5:1, or 3:1 for large text; disabled and faded controls not judged):
+
+| State | Where | How |
+|---|---|---|
+| hover | widest viewport, every theme, before the Tab walk | the page's visible controls (`a[href]`, `button`, form fields, `[role=button]`, `[role=link]`, focusable `[tabindex]`), in document order, up to 20 among the first 50: each is read at rest (pointer parked on a spot with no control), hovered (1 s to reach it), then read again once its own and its children's finite animations and transitions end (at most 400 ms) |
+| focus | widest viewport, first theme | each element the `focus-visible` Tab walk reaches (up to 25), read while focused, after the same wait |
+
+One check per route and state sums them: how many measured, how many fail (each hovered one listed with its resting ratio), how many not judged and how many could not be hovered (covered, moved or re-rendered). The run stays `ok` either way. Not measured: hover in other viewports, focus in the dark theme, states that need a click (open menus, pressed), and text inside child elements with their own colour.
+
 ## What 0.15 built: contrast in focus and hover states
 
 | Check | Where | Measures | Rule |
