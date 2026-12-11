@@ -10,11 +10,11 @@ Last reviewed: 2026-12-11.
 - Rendered evidence: render checks and the motion comparison tied to static findings (`matched`, `reproduced`, `not_reproduced`, `untested`) in the Audit view and `.ipaud/lab/evidence.json`.
 - Component Lab: the Visual tab captures Storybook stories (index from the user's running Storybook) with the same checks and regression, in their own baseline. Story runs feed the rendered evidence: a failing story ties to its component's files by name. Story captures can set the theme through a Storybook toolbar global, add an args variant of each story, and shoot keyboard focus and hover of each story's first control.
 - Token export follows the project's dark convention (`.dark`, `[data-*="dark"]`, media query only) and can write a Tailwind v3 theme extension that points at the variables.
-- AKOS reads the rendered evidence: `evidence.json` follows AKOS's external evidence contract and `scan.py --evidence` passes it to `akos rules run`, which attaches it as `observed` without re-scoring (AKOS branch `feat/external-rule-roots`, ADR 0002).
+- AKOS reads the rendered evidence: `evidence.json` follows AKOS's external evidence contract and `scan.py --evidence` passes it to `akos rules run`, which attaches it as `observed` without re-scoring (AKOS 1.21.0, ADR 0002).
 - Render checks for five more rules (transition-all, gradient-text, glass-contrast with reduced transparency, radius and shadow scales), feeding the same evidence file.
 - CI: `scripts/check.sh` in two jobs, standalone (no AKOS, no Playwright) and full (AKOS pinned by commit, Playwright pinned by lockfile, no skipped tests allowed).
 - Design Lab phase 4: Motion Lab (static inventory, curves, durations, rendered reduced-motion comparison) and Style Comparator (routes before and after token edits, in the browser only).
-- Waiting on: AKOS 1.21.0 (branch `feat/external-rule-roots`, release prepared locally), which akos mode and the evidence hand-off need.
+- Needs AKOS 1.21.0 or later for akos mode and the evidence hand-off (released 2026-12-11; CI pins its commit).
 
 ## Next
 

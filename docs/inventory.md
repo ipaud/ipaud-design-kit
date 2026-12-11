@@ -1,6 +1,6 @@
 # Capability inventory (2026-12-10)
 
-Checked against the actual repositories: AKOS 1.20.0 (`main`, plus branch `feat/external-rule-roots`) and Design Kit 0.2.0 → 0.14.0 (branch `feat/akos-bridge`).
+Checked against the actual repositories: AKOS 1.21.0 (`main`, tag `v1.21.0`) and Design Kit 0.2.0 → 0.14.0.
 
 ## AKOS
 
