@@ -253,8 +253,66 @@ body{font:16px/1 sans-serif;letter-spacing:0;transition:all 1s} .btn{display:blo
 <div class="full">A long sentence that never fitted in this box at all</div><span class="sr">Hidden</span></body></html>"""
 
 
+# Keyboard traps: a widget that wraps Tab between its two buttons and ignores Escape (fails),
+# and a dialog that wraps Tab but lets go on Escape (passes). A frame with five buttons and a
+# shadow-DOM widget are walked through, not taken for loops.
+TRAP_JS = """<script>
+const m = document.getElementById("m");
+m.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && m.dataset.esc) { m.remove(); document.activeElement.blur(); return; }
+  if (e.key !== "Tab") return;
+  const b = [...m.querySelectorAll("button")];
+  e.preventDefault();
+  b[(b.indexOf(document.activeElement) + 1) % b.length].focus();
+});
+</script>"""
+FRAMES_SITE = ('<!doctype html><html><body><button class="a">A</button>'
+               '<iframe title="f" srcdoc="<button>1</button><button>2</button><button>3</button><button>4</button><button>5</button>">'
+               '</iframe><x-step></x-step><button class="b">B</button><script>customElements.define("x-step", class extends '
+               'HTMLElement { connectedCallback() { this.attachShadow({mode: "open"}).innerHTML = "<button>-</button><button>+</button>"; } });'
+               '</script></body></html>')
+TRAP_SITE = ('<!doctype html><html><body><button class="before">Before</button>'
+             '<div id="m"{esc}><button class="in1">In 1</button><button class="in2">In 2</button></div>'
+             '<button class="after">After</button>' + TRAP_JS + '</body></html>')
+
+
 @unittest.skipUnless(PLAYWRIGHT, "set IPAUD_TEST_PLAYWRIGHT_DIR to a folder with node_modules/playwright")
 class RealCapture(unittest.TestCase):
+    def test_keyboard_traps_fail_unless_escape_lets_go(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site, project = Path(tmp) / "site", Path(tmp) / "app"
+            site.mkdir()
+            project.mkdir()
+            (site / "trap.html").write_text(TRAP_SITE.replace("{esc}", ""))
+            (site / "dialog.html").write_text(TRAP_SITE.replace("{esc}", ' data-esc="1"'))
+            (site / "index.html").write_text(FOCUS_SITE)
+            (site / "frames.html").write_text(FRAMES_SITE)
+            SimpleHTTPRequestHandler.log_message = lambda *a: None
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(site)))
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                run = visual.capture(project, {"base_url": f"http://127.0.0.1:{srv.server_address[1]}",
+                                               "routes": ["/trap.html", "/dialog.html", "/", "/frames.html"], "viewports": [1440],
+                                               "themes": ["light"]}, PLAYWRIGHT, None)
+                rows = {c["route"]: c for c in run["checks"] if c["check"] == "keyboard-trap"}
+                trap, dialog, plain = rows["/trap.html"], rows["/dialog.html"], rows["/"]
+                self.assertEqual((trap["status"], trap["rule_id"]), ("fail", None))
+                self.assertEqual(trap["items"], ["button.in1 (loop of 2)"])
+                self.assertIn("Escape does not let it go", trap["detail"])
+                self.assertEqual(dialog["status"], "pass")
+                self.assertIn("Escape lets it go", dialog["detail"])
+                self.assertEqual(plain["status"], "pass")
+                self.assertIn("Tab went through 8 elements and left the page", plain["detail"])
+                frames = rows["/frames.html"]
+                self.assertEqual(frames["status"], "pass")
+                self.assertIn("Tab went through 9 elements and left the page", frames["detail"])
+                fv = next(c for c in run["checks"] if c["check"] == "focus-visible" and c["route"] == "/frames.html")
+                self.assertIn("2 elements reached with Tab", fv["detail"])
+                self.assertIn("7 inside a frame or shadow root (not read)", fv["detail"])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
     def test_text_spacing_override_finds_clipped_text(self):
         with tempfile.TemporaryDirectory() as tmp:
             site, project = Path(tmp) / "site", Path(tmp) / "app"

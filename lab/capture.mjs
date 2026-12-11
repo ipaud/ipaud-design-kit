@@ -592,6 +592,54 @@ const scrollSettled = async () => {
   }
 };
 
+// WCAG 2.1.2 No Keyboard Trap, level A. Tab past a page's last element lands on <body>; a
+// walk that meets an element again before that is caught in a loop. Escape is then pressed:
+// a modal that keeps focus on purpose lets it go (back to <body> or to an element before the
+// loop); a loop that holds on is a trap. Elements are told apart in the page by a WeakMap.
+const WALK_KEY = "ipaud.tabWalk";
+// The element that really holds focus: through open shadow roots and same-origin frames
+// (document.activeElement stays on the host or the <iframe> while focus moves inside).
+// A cross-origin frame is opaque: it is neither recorded nor read.
+async function walkStep(page, index) {
+  return page.evaluate(({ key, index }) => {
+    let el = document.activeElement;
+    if (!el || el === document.body) return null;
+    let opaque = false;
+    for (;;) {
+      if (el.shadowRoot && el.shadowRoot.activeElement) { el = el.shadowRoot.activeElement; continue; }
+      if (/^(iframe|frame)$/i.test(el.tagName)) {
+        let inner = null;
+        try { inner = el.contentDocument && el.contentDocument.activeElement; } catch { /* cross-origin */ }
+        if (inner && inner !== el.contentDocument.body) { el = inner; continue; }
+        opaque = true;
+      }
+      break;
+    }
+    const label = `${el.tagName.toLowerCase()}${el.id ? `#${el.id.slice(0, 100)}` : ""}` +
+      `${[...el.classList].slice(0, 2).map((c) => `.${c.slice(0, 100)}`).join("")}`;
+    const nested = el !== document.activeElement || opaque;
+    if (opaque) return { repeat: -1, nested, label };
+    const seen = window[Symbol.for(key)];
+    if (!seen) return null;  // the page navigated away mid-walk: the walk is over
+    if (seen.has(el)) return { repeat: seen.get(el), nested, label };
+    seen.set(el, index);
+    return { repeat: -1, nested, label };
+  }, { key: WALK_KEY, index });
+}
+
+// After Escape, focus leaves the loop when it reaches <body>, an element never met, an opaque
+// frame or one met before the loop. Escape and these Tabs change the page (a menu or dialog may
+// close), so the Tab walk must stay the last check on a loaded page.
+async function escapesLoop(page, start, size) {
+  await page.keyboard.press("Escape");
+  for (let i = 0; i < size + 2; i++) {
+    await page.keyboard.press("Tab");
+    const step = await walkStep(page, Number.MAX_SAFE_INTEGER);
+    if (!step || step.repeat < start) return true;
+  }
+  return false;
+}
+
 async function focusCheck(page) {
   const missing = [];
   const targets = [];
@@ -599,8 +647,19 @@ async function focusCheck(page) {
   const text = tally();
   const hidden = { measured: 0, partly: 0, offscreen: 0, unmeasured: 0, count: 0, items: [], targets: [] };
   let visited = 0;
+  const walk = { ended: false, loop: null, steps: 0, nested: 0 };
+  await page.evaluate((key) => { window[Symbol.for(key)] = new WeakMap(); }, WALK_KEY);
   for (let i = 0; i < MAX_TABS; i++) {
     await page.keyboard.press("Tab");
+    const step = await walkStep(page, walk.steps);
+    if (!step) { walk.ended = true; break; }
+    if (step.repeat >= 0) {
+      const size = walk.steps - step.repeat;
+      walk.loop = { at: step.label, size, escapes: await escapesLoop(page, step.repeat, size) };
+      break;  // past a loop Tab reaches nothing new: the rest of the page is out of keyboard reach
+    }
+    walk.steps++;
+    if (step.nested) { walk.nested++; continue; }  // inside a frame or shadow root: its host is not what is focused
     const r = await page.evaluate(() => {
       const el = document.activeElement;
       if (!el || el === document.body) return null;
@@ -663,8 +722,9 @@ async function focusCheck(page) {
       }
     }
   }
+  await page.evaluate((key) => { delete window[Symbol.for(key)]; }, WALK_KEY).catch(() => {});
   return { visited, items: [...new Set(missing)].slice(0, SAMPLE), count: missing.length, targets: targets.slice(0, MAX_TARGETS),
-    contrast, text, hidden };
+    contrast, text, hidden, walk };
 }
 
 // Text contrast of controls in a state, summed over a page.
@@ -1046,7 +1106,8 @@ async function captureMode(b, result) {
             const f = await focusCheck(page);
             result.checks.push({ ...base, check: "focus-visible", rule_id: "DK_FOCUS_OUTLINE_REMOVED",
               status: f.count ? "fail" : f.visited ? "pass" : "n/a",
-              detail: `${f.visited} elements reached with Tab; ${f.count} show no visible change on focus`, items: f.items,
+              detail: `${f.visited} elements reached with Tab; ${f.count} show no visible change on focus` +
+                `${f.walk.nested ? `; ${f.walk.nested} inside a frame or shadow root (not read)` : ""}`, items: f.items,
               targets: f.targets });
             const fc = f.contrast;
             result.checks.push({ ...base, check: "focus-contrast", rule_id: "DK_FOCUS_OUTLINE_REMOVED",
@@ -1064,6 +1125,16 @@ async function captureMode(b, result) {
                 `${fh.offscreen ? `; ${fh.offscreen} outside the viewport when focused (a closed drawer or a moved-away link: check by hand)` : ""}` +
                 `${fh.unmeasured ? `; ${fh.unmeasured} not judged (visually hidden, transparent or not hit-testable)` : ""}`,
               items: fh.items, targets: fh.targets });
+            const w = f.walk;
+            const trapped = w.loop && !w.loop.escapes;
+            result.checks.push({ ...base, check: "keyboard-trap", rule_id: null,
+              status: trapped ? "fail" : (w.ended && w.steps) || w.loop ? "pass" : "n/a",
+              detail: w.loop ? `focus loops among ${count(w.loop.size, "element", "elements")} from ${w.loop.at}; ` +
+                  (w.loop.escapes ? "Escape lets it go (a dialog keeping focus on purpose)" : "Escape does not let it go (WCAG 2.1.2)")
+                : w.ended && !w.steps ? "no element reachable with Tab"
+                : w.ended ? `Tab went through ${count(w.steps, "element", "elements")} and left the page`
+                : `${MAX_TABS} Tab stops without reaching the end or a loop: not decided`,
+              items: trapped ? [`${w.loop.at} (loop of ${w.loop.size})`] : [], targets: [] });
           }
         } catch (err) {
           Object.assign(shot, { status: "error", error: errorText(err) });

@@ -222,6 +222,20 @@ The file (`schema: ipaud-lab-evidence/1`) carries the run and motion comparison 
 
 Not built: tying elements to findings by source maps (the match is by name).
 
+## What 0.21 built: keyboard traps
+
+`keyboard-trap` (WCAG 2.1.2, level A) rides on the `focus-visible` Tab walk (widest viewport, first theme, pages and stories). In headless Chromium, Tab past the last focusable element puts focus on `<body>`; the walk ends there. Focus is followed to the element that really holds it, through open shadow roots and same-origin frames (`document.activeElement` stays on the host or the `<iframe>` while focus moves inside); those inner stops count as Tab steps but are not read by the other focus checks (the `focus-visible` detail counts them), and a cross-origin frame is opaque: neither recorded nor read. Each element reached is recorded in a `WeakMap` kept on `window` under `Symbol.for("ipaud.tabWalk")` for the walk only, so meeting one again before `<body>` means focus is looping. The Lab then presses Escape and up to loop-size + 2 more Tabs: reaching `<body>`, an element never seen, or one seen before the loop means the loop lets go (a modal dialog keeping focus on purpose); otherwise the row fails with the first repeated element and the loop size.
+
+| Walk | Row |
+|---|---|
+| reaches `<body>` | pass: "Tab went through N elements and left the page" |
+| loops, Escape releases | pass, with the loop named |
+| loops, Escape does not release | fail (WCAG 2.1.2) |
+| 25 Tab stops without either | `n/a`: not decided |
+| no focusable element | `n/a`: "no element reachable with Tab" |
+
+Limits: only forward Tab and Escape are tried (Shift+Tab and other documented exits are not); a page that wraps Tab across all its elements on purpose is reported as a trap; traps reached only after an interaction (opening a menu) are not walked into; the other focus checks stop at the loop (past it Tab reaches nothing new); a cross-origin frame that itself traps focus is not seen. Escape and the extra Tabs change the page, so the walk stays the last check on a loaded page.
+
 ## What 0.20 built: text spacing
 
 `text-spacing` (WCAG 1.4.12, AA) runs with `tiny-text` and `target-size`: narrowest viewport, first theme, pages and stories. It lists the containers that clip and hold text (`overflow` `hidden` or `clip` on either axis, or `-webkit-line-clamp`; not visually hidden ones; among the first 5,000 elements) and whether each already cuts its content (`scrollHeight` or `scrollWidth` past the client box). It then adds a constructed stylesheet (`adoptedStyleSheets`, not a `<style>` tag) with the criterion's values as `!important`: line height 1.5, paragraph spacing 2em, letter spacing 0.12em, word spacing 0.16em; after two frames it reads them again. A container that now cuts text that fitted before fails, listed as `a.btn cuts its text`; one that already cut it is counted apart. The stylesheet is removed after reading (the previous list is copied first: Chrome's `adoptedStyleSheets` is a live array) and the detail says so if the body's spacing did not come back. When the body does not take the spacing (a shadow root, a page that replaces the list), the row is `n/a`. Lab only (`rule_id: null`).
