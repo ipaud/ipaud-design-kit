@@ -6,13 +6,13 @@
     "url": "https://github.com/ipaud"
   },
   "description": "IPAUD Design Kit: design audits, a local Design Lab and AKOS-compatible design detectors",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "plugins": [
     {
       "name": "ipaud-design-kit",
       "source": "./",
       "description": "Audit, design and validate web interfaces without generic AI aesthetics",
-      "version": "0.19.0",
+      "version": "0.20.0",
       "license": "MIT",
       "category": "development",
       "keywords": ["design", "ui", "audit", "accessibility", "visual-regression", "storybook", "akos"]
