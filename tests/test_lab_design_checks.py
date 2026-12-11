@@ -106,9 +106,11 @@ class RealDesignChecks(unittest.TestCase):
         self.assertLessEqual(len(got["transition-all"]["items"][0]), 120)
 
     def test_reduced_transparency_does_not_leak_after_an_error(self):
-        # The first route breaks getComputedStyle once reduced transparency is emulated.
-        trap = ("<script>matchMedia('(prefers-reduced-transparency: reduce)').addEventListener('change', "
-                "() => { window.getComputedStyle = () => { throw new Error('trap'); }; });</script>")
+        # The first route breaks getComputedStyle while reduced transparency is emulated, so the
+        # measurement fails half-way; a leaked emulation would then break every later check.
+        trap = ("<script>const real = window.getComputedStyle; window.getComputedStyle = (...a) => {"
+                " if (matchMedia('(prefers-reduced-transparency: reduce)').matches) throw new Error('trap');"
+                " return real(...a); };</script>")
         _, run = self.serve(CLEAN_CSS, CLEAN_HTML + trap, {"clean.html": CLEAN_HTML}, routes=("/", "/clean.html"))
         later = [c for c in run["checks"] if c["check"] == "glass-contrast" and c["route"] == "/clean.html"
                  and c["theme"] == "light"]

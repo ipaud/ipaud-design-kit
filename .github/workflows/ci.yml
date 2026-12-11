@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  # The AKOS commit the full job tests against: branch feat/external-rule-roots
+  # (unreleased). Move it to the release commit once AKOS ships rule roots.
+  AKOS_REF: 048632ada77501d496aa6ae11e92e050a7b78ea4
+
+jobs:
+  standalone:
+    name: Standalone (no AKOS, no Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+      - run: scripts/check.sh standalone
+
+  full:
+    name: Full (pinned AKOS and Playwright, no skips)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: kit
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: ipaud/AKOS
+          ref: ${{ env.AKOS_REF }}
+          path: akos
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Playwright from the lockfile, outside the Kit, no install scripts
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw"
+          cp kit/ci/playwright/package.json kit/ci/playwright/package-lock.json "$RUNNER_TEMP/pw/"
+          npm ci --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/pw"
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Checks
+        working-directory: kit
+        env:
+          AKOS_HOME: ${{ github.workspace }}/akos
+        run: IPAUD_TEST_PLAYWRIGHT_DIR="$RUNNER_TEMP/pw" scripts/check.sh full

@@ -9,6 +9,7 @@ Last reviewed: 2026-12-11.
 - Design Lab phase 3: capture with the user's own Playwright, render checks for four floor rules, visual regression against an approved baseline.
 - Rendered evidence: render checks and the motion comparison tied to static findings (`matched`, `reproduced`, `not_reproduced`, `untested`) in the Audit view and `.ipaud/lab/evidence.json`.
 - Render checks for five more rules (transition-all, gradient-text, glass-contrast with reduced transparency, radius and shadow scales), feeding the same evidence file.
+- CI: `scripts/check.sh` in two jobs, standalone (no AKOS, no Playwright) and full (AKOS pinned by commit, Playwright pinned by lockfile, no skipped tests allowed).
 - Design Lab phase 4: Motion Lab (static inventory, curves, durations, rendered reduced-motion comparison) and Style Comparator (routes before and after token edits, in the browser only).
 - Waiting on: review, then release of the AKOS branch `feat/external-rule-roots` (akos mode needs it).
 
@@ -16,11 +17,10 @@ Last reviewed: 2026-12-11.
 
 - Real-project evidence for `DK_GRADIENT_TEXT` and `DK_GENERIC_COPY` (no hits yet outside the corpus).
 - Choose a license (blocks any sharing).
-- CI for the Kit: unit tests, `validate.py`, parity and parser-equivalence tests against a pinned AKOS.
+- Push the Kit and see CI run on GitHub (written and run locally only; the full job's AKOS pin needs the AKOS branch published).
 
 ## Later
 
-- Playwright capture (user-installed): rendered focus, contrast over glass, reduced-motion emulation. This is where the Level B rules get their Level A confirmations.
 - Component Lab (framework-specific mounting); comparing two design profiles once profiles carry token sets.
 - Teach the AKOS review to read `.ipaud/lab/evidence.json` itself (today the Kit's skills carry it into the review).
 - Token export: a selector option for projects that switch themes with `[data-theme]` or the media query only; Tailwind v3 config themes.

@@ -1,0 +1,8 @@
+{
+  "name": "ipaud-kit-ci-playwright",
+  "private": true,
+  "description": "Playwright for the Kit's CI browser tests only; the Lab never installs it.",
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}
