@@ -1,0 +1,84 @@
+# Changelog
+
+All notable changes to the IPAUD Design Kit. Format follows [Keep a Changelog](https://keepachangelog.com/);
+versions follow semver. 0.3.0 to 0.14.0 were built on one local branch before the first publication.
+
+## [0.14.0] — 2026-12-11
+
+First public release, under the MIT license.
+
+### Added
+
+- Component Lab: Storybook theme globals, an args variant of each story, keyboard-focus and hover shots.
+
+## [0.13.0]
+
+### Added
+
+- Story runs feed the rendered evidence: a failing story ties to its component's files by name.
+
+## [0.12.0]
+
+### Added
+
+- Component Lab: the Visual tab captures stories from the project's running Storybook, with their own baseline.
+
+## [0.11.0]
+
+### Added
+
+- Token export follows the project's dark convention and can write a Tailwind v3 theme extension.
+
+## [0.10.0]
+
+### Added
+
+- `scan.py --evidence` hands the Lab's rendered evidence to AKOS (`akos rules run --evidence`), attached as `observed`.
+
+## [0.9.0]
+
+### Added
+
+- Render checks for transition-all, gradient text, glass contrast with reduced transparency, radius and shadow scales.
+- CI: `scripts/check.sh` in a standalone job and a full job (AKOS pinned by commit, Playwright by lockfile).
+
+## [0.8.0]
+
+### Added
+
+- Rendered evidence: render checks and the motion comparison tied to static findings (`.ipaud/lab/evidence.json`).
+
+## [0.7.0]
+
+### Added
+
+- Motion Lab and Style Comparator.
+
+## [0.6.0]
+
+### Added
+
+- Capture with the project's own Playwright, render checks for floor rules, visual regression against an approved baseline.
+
+## [0.5.0]
+
+### Added
+
+- Design Lab: Audit Viewer, AKOS review history and Tokens Studio with `tokens.css` / `DESIGN.md` exports.
+
+## [0.4.0]
+
+### Changed
+
+- The remaining seven v0.2 detectors ported to the AKOS rule contract (12 in all), with benchmark cases.
+
+## [0.3.0]
+
+### Added
+
+- Design detectors follow the AKOS rule contract: AKOS runs them with `--rules-root` when it is installed, a standalone runner otherwise.
+- Design profiles contract and AKOS-format benchmark corpus.
+
+## [0.2.0]
+
+- Baseline: skills, agents, profiles, templates and a regex scanner.

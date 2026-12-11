@@ -26,7 +26,7 @@ Not in AKOS: rendered-page checks, screenshots, visual regression, design tokens
 
 | Area | 0.2.0 | 0.14.0 |
 |---|---|---|
-| Packaging | Claude Code plugin, no install script, no git, no license | same; git repo; still no license |
+| Packaging | Claude Code plugin, no install script, no git, no license | same, plus a marketplace manifest for `/plugin marketplace add`; git repo; MIT license |
 | Skills | 11 (`init, audit, ux-audit, deslop, redesign, design-system, visual-qa, apple, motion, review, scan`), all user-invoked | `scan, audit, review, deslop, visual-qa` updated for akos/standalone modes |
 | Agents | 4 read-only (accessibility, design-director, design-reviewer, ux-researcher) | unchanged |
 | Profiles | 8 prose files | + v1 frontmatter contract (axes, `intended_signals`) |

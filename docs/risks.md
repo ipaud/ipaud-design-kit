@@ -13,7 +13,7 @@
 | Large repositories exceed AKOS budgets | scan fails closed (exit 1), no result | documented; scan a subdirectory | pass `--max-files` through `scan.py` if it recurs |
 | Snippets in JSON output | source lines leave the machine if the JSON is shared | AKOS contract requires a snippet (≤200 chars); markdown output prints none, as in v0.2 | `--no-snippets` if needed |
 | Python shim on PATH (seen locally: a plugin shim that refuses `python3`) | AKOS or the Kit cannot start | `AKOS_PYTHON_BIN` for AKOS; run the Kit with a real interpreter | none: environment-specific |
-| No license | the Kit cannot be shared or published | unchanged: local use only | choose a license before any publication |
+| No license | the Kit cannot be shared or published | MIT license chosen for 0.14.0 (`LICENSE`), same as AKOS | none |
 | Design Lab is a local web server | another site or process could reach the API or write files | 127.0.0.1 only, Host check against DNS rebinding, per-run token in a custom header for every POST, CSP without inline script, writes only after a preview hash match, inside the project | none planned; do not add a `--host` option |
 | Lab capture runs the user's dev server pages in Chromium | page scripts run; a page could try to call out | base URL limited to localhost; non-loopback traffic sent to a dead proxy (covers redirects, WebSockets, workers) plus interception that counts it; service workers blocked; tested against a LAN address; Playwright and Node are the user's own, never installed | none |
 | Screenshots of private screens on disk | sensitive data in `.ipaud/lab/` | inside the project, gitignored by its own `.gitignore`, newest 10 runs and 3 comparisons kept | a clear-all button if asked |

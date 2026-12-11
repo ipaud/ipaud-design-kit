@@ -35,7 +35,7 @@ D = duplicated by us, C = complementary (we should defer to or integrate with it
 | Apple-style direction | AKOS `ux/apple-hig` pack (L1, platform owner), 5 Kit profiles | Apple Design Skills, Emil's `apple-design` | **C**: ours is sourced from the platform owner; theirs are community (L4) and cannot be a pack source |
 | Copy quality | AKOS `content/ux-writing`, copy lens | Taste copy linter, Vercel copy rules | **D**: `DK_GENERIC_COPY` only catches placeholders and a few stock phrases (LOW, Low); tone and clarity stay with the AKOS copy lens |
 | Visual regression | none | none of the nine ships diffing | **G** for everyone: Design Lab phase 3 |
-| Multi-tool distribution (Codex, Cursor…) | AKOS: Claude Code, Codex, templates; Kit: Claude Code only | Impeccable (~20 tools) | low priority until the Kit has a license |
+| Multi-tool distribution (Codex, Cursor…) | AKOS: Claude Code, Codex, templates; Kit: Claude Code only | Impeccable (~20 tools) | low priority until the Claude Code plugin has users |
 
 ## What this changes
 

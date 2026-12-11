@@ -1,8 +1,14 @@
 {
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "ipaud-design-kit",
   "version": "0.14.0",
   "description": "Audit, design and validate web interfaces without generic AI aesthetics",
   "author": {
-    "name": "IPAUD"
-  }
+    "name": "Pau Avila",
+    "url": "https://github.com/ipaud"
+  },
+  "homepage": "https://github.com/ipaud/ipaud-design-kit",
+  "repository": "https://github.com/ipaud/ipaud-design-kit",
+  "license": "MIT",
+  "keywords": ["design", "ui", "audit", "accessibility", "visual-regression", "storybook", "akos"]
 }

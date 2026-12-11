@@ -1,11 +1,17 @@
 # IPAUD Design Kit v0.14.0
-Plugin local para Claude Code. Skills originales en inglés (respuestas en el idioma del usuario), ocho perfiles visuales, cuatro agentes de revisión y plantillas. No instala dependencias ni modifica aplicaciones automáticamente.
+Plugin para Claude Code (licencia MIT). Skills originales en inglés (respuestas en el idioma del usuario), ocho perfiles visuales, cuatro agentes de revisión y plantillas. No instala dependencias ni modifica aplicaciones automáticamente.
 
 ## Inicio (Mac/Linux)
-Descomprime el ZIP en una carpeta estable. Desde tu aplicación:
+Desde GitHub, dentro de Claude Code:
+```
+/plugin marketplace add ipaud/ipaud-design-kit
+/plugin install ipaud-design-kit@ipaud-design-kit
+```
+O desde una copia local (clon o ZIP en una carpeta estable):
 ```sh
 claude --plugin-dir /ruta/absoluta/ipaud-design-kit
 ```
+Requisitos: Python 3 para el escáner y el Design Lab (probado con 3.12, la versión de la CI). Opcionales: AKOS 1.21.0 o posterior para el modo akos y la evidencia en la review (con una versión anterior el Kit funciona en modo autónomo), Playwright en el propio proyecto para las capturas y Storybook para el Component Lab. El Kit no instala ninguno.
 Dentro de Claude Code ejecuta `/ipaud-design-kit:init` y luego `/ipaud-design-kit:audit`. Usa `/ipaud-design-kit:apple` para una dirección Apple. Los comandos son explícitos y no se ejecutan automáticamente. Si no aparecen, comprueba la versión de Claude Code y reinicia la sesión.
 
 ## Comandos
@@ -26,7 +32,7 @@ Consulta references/integrations.md. Para Playwright, revisa el repositorio y ej
 `python3 scripts/validate.py` verifica estructura, manifiesto, nombres y plantillas. No sustituye una prueba en Claude Code.
 
 ## Límites
-Incluye escáner textual heurístico (Level A/B) y un Design Lab local (Audit Viewer, tokens, capturas con regresión visual, Motion Lab y comparador de estilos usando tu propio Playwright); no incluye aún escáner AST. La auditoría es guiada por agentes y herramientas disponibles; las puntuaciones son heurísticas. No se ha publicado en GitHub. Sin licencia de distribución elegida todavía.
+Incluye escáner textual heurístico (Level A/B) y un Design Lab local (Audit Viewer, tokens, capturas con regresión visual, Motion Lab y comparador de estilos usando tu propio Playwright); no incluye aún escáner AST. La auditoría es guiada por agentes y herramientas disponibles; las puntuaciones son heurísticas. Licencia MIT (`LICENSE`); cambios por versión en `CHANGELOG.md`.
 
 ## Escáner estático (v0.4)
 Python 3, sin dependencias ni red. Doce reglas con el contrato de reglas de AKOS (`rules/design/`): `DK_FOCUS_OUTLINE_REMOVED`, `DK_TINY_TEXT`, `DK_MOTION_NO_REDUCED_MOTION`, `DK_FIXED_WIDTH_OVERFLOW`, `DK_TRANSITION_ALL`, `DK_GLASS_NO_FALLBACK`, `DK_GRADIENT_TEXT`, `DK_RADIUS_SCALE_DRIFT`, `DK_SHADOW_SCALE_DRIFT`, `DK_RAW_COLOR`, `DK_GENERIC_COPY`, `DK_IMPORTANT`. Los ficheros minificados o generados se omiten. Cada hallazgo lleva nivel (A/B), severidad, confianza, evidencia y recomendación. Un degradado, una sombra, un radio grande o una transparencia nunca son un hallazgo por sí solos.

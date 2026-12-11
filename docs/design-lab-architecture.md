@@ -254,7 +254,7 @@ Mounting components needs the project's own build, providers and fixtures, which
 | Files | `.ipaud/lab/components/` (runs, baseline, last job), separate from the pages' baseline; a linked folder is refused |
 | Browser | the same locked Chromium as page captures: the stories run the project's code, as the dev server does |
 
-Themes use `prefers-color-scheme` emulation; a Storybook that switches themes through a toolbar global is not driven yet. Rendered evidence (`evidence.json`) still reads page runs only. Verified against a simulated Storybook preview (its index and body classes) in the tests, not yet against a real project's Storybook.
+Themes use `prefers-color-scheme` emulation (0.14 adds an optional Storybook toolbar global); rendered evidence reads story runs since 0.13. Verified against a simulated Storybook preview (its index and body classes) in the tests, not yet against a real project's Storybook.
 
 Not built: a harness for projects without Storybook, story args or toolbar globals, interaction states (hover, open), component runs in the evidence file.
 

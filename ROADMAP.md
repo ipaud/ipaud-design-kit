@@ -14,13 +14,12 @@ Last reviewed: 2026-12-11.
 - Render checks for five more rules (transition-all, gradient-text, glass-contrast with reduced transparency, radius and shadow scales), feeding the same evidence file.
 - CI: `scripts/check.sh` in two jobs, standalone (no AKOS, no Playwright) and full (AKOS pinned by commit, Playwright pinned by lockfile, no skipped tests allowed).
 - Design Lab phase 4: Motion Lab (static inventory, curves, durations, rendered reduced-motion comparison) and Style Comparator (routes before and after token edits, in the browser only).
-- Waiting on: review, then release of the AKOS branch `feat/external-rule-roots` (akos mode needs it).
+- Waiting on: AKOS 1.21.0 (branch `feat/external-rule-roots`, release prepared locally), which akos mode and the evidence hand-off need.
 
 ## Next
 
 - Real-project evidence for `DK_GRADIENT_TEXT` and `DK_GENERIC_COPY` (no hits yet outside the corpus).
-- Choose a license (blocks any sharing).
-- Push the Kit and see CI run on GitHub (written and run locally only; the full job's AKOS pin needs the AKOS branch published).
+- Publish 0.14.0: push to `ipaud/ipaud-design-kit` (public, MIT) once AKOS 1.21.0 is released, point the CI pin at that release and see both CI jobs pass on GitHub.
 
 ## Later
 

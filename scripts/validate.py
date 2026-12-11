@@ -24,6 +24,11 @@ FLOOR_RULES = {"DK_FOCUS_OUTLINE_REMOVED", "DK_TINY_TEXT", "DK_MOTION_NO_REDUCED
 
 manifest = json.loads((root / ".claude-plugin/plugin.json").read_text())
 assert manifest["name"] == "ipaud-design-kit"
+market = json.loads((root / ".claude-plugin/marketplace.json").read_text())
+assert [(p["name"], p["version"]) for p in market["plugins"]] == [(manifest["name"], manifest["version"])], "marketplace.json"
+assert market["version"] == manifest["version"] and manifest["license"] == "MIT", "marketplace.json"
+assert (root / "LICENSE").read_text().startswith("MIT License"), "LICENSE"
+assert (root / "CHANGELOG.md").read_text().count(f"## [{manifest['version']}]") == 1, "CHANGELOG.md"
 skills = list((root / "skills").glob("*/SKILL.md"))
 agents = list((root / "agents").glob("*.md"))
 for f in skills + agents:

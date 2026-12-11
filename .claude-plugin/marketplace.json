@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "ipaud-design-kit",
+  "owner": {
+    "name": "Pau Avila",
+    "url": "https://github.com/ipaud"
+  },
+  "description": "IPAUD Design Kit: design audits, a local Design Lab and AKOS-compatible design detectors",
+  "version": "0.14.0",
+  "plugins": [
+    {
+      "name": "ipaud-design-kit",
+      "source": "./",
+      "description": "Audit, design and validate web interfaces without generic AI aesthetics",
+      "version": "0.14.0",
+      "license": "MIT",
+      "category": "development",
+      "keywords": ["design", "ui", "audit", "accessibility", "visual-regression", "storybook", "akos"]
+    }
+  ]
+}
