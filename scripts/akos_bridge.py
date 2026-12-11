@@ -47,17 +47,26 @@ def _akos(home: Path, *args: str) -> subprocess.CompletedProcess:
                           timeout=TIMEOUT_S, check=False)
 
 
-def probe(home: Path) -> dict | None:
-    """The contract AKOS speaks, or None if it predates rule roots or speaks another."""
+def probe(home: Path) -> tuple[dict | None, str]:
+    """The contract AKOS speaks, or None and why not: it did not run, predates rule
+    roots, or speaks another contract. The reason names AKOS's own first error line, so
+    an AKOS that is there but broken is not reported as missing."""
     try:
         proc = _akos(home, "rules", "contract")
-        contract = json.loads(proc.stdout) if proc.returncode == 0 else None
-    except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
-        return None
-    if isinstance(contract, dict) and contract.get("rule_roots") is True \
-            and contract.get("rule_contract") == SUPPORTED_RULE_CONTRACT:
-        return contract
-    return None
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, f"`akos rules contract` could not run: {exc}"
+    if proc.returncode != 0:
+        first = next((line.strip() for line in proc.stderr.splitlines() if line.strip()), "no message")
+        return None, f"`akos rules contract` exited {proc.returncode}: {first[:200]}"
+    try:
+        contract = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return None, "`akos rules contract` did not print JSON"
+    if not isinstance(contract, dict) or contract.get("rule_roots") is not True:
+        return None, "this AKOS predates external rule roots (AKOS 1.21.0 or later is needed)"
+    if contract.get("rule_contract") != SUPPORTED_RULE_CONTRACT:
+        return None, f"it speaks rule contract {contract.get('rule_contract')!r}, this Kit speaks {SUPPORTED_RULE_CONTRACT}"
+    return contract, ""
 
 
 def project_profile(home: Path, target: Path) -> str | None:

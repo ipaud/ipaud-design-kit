@@ -223,7 +223,8 @@ body{margin:0;font:16px/1.5 sans-serif} .i{position:absolute;width:16px;height:1
 
 
 # Text contrast at rest: two pale paragraphs (fail, grouped), large grey heading (passes at
-# 3:1), black paragraph (passes); gradient-filled text, text over a background image, a
+# 3:1), black paragraph and white text over an opaque dark gradient (pass); gradient-filled
+# text, text over a background image, a
 # disabled button, text inside a disabled button, white hero text over a sibling <img>,
 # transparent-filled text and text with a shadow are not judged; visually hidden text is
 # not counted. The dark theme fails on its own palette.
@@ -236,10 +237,42 @@ body{background:#fff;color:#000;font:16px sans-serif} .muted{color:#999} h1{colo
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
 @media (prefers-color-scheme:dark){body{background:#111;color:#eee} .muted{color:#555}}
 </style></head><body><h1>Title</h1><p class="muted">Note one</p><p class="muted">Note two</p><p>Body copy</p>
-<span class="grad">Shiny</span><div class="hero">Over an image</div><button disabled>Off</button><span class="sr">Hidden</span>
+<span class="grad">Shiny</span><div class="hero">Over a gradient</div>
+<div style="background-image:url(data:image/gif;base64,R0lGODlhAQABAAAAACw=)">Over an image</div><button disabled>Off</button><span class="sr">Hidden</span>
 <button disabled><span>Inner</span></button><div class="photo"><img alt="" src="data:,"><b>On photo</b></div>
 <i class="fillnone">Clear</i><em class="shadow">Shadowed</em>
 </body></html>"""
+
+
+# Patterns of real pages: a dotted, ruled paper background (texture: text is judged against
+# the paper), a hard-striped gradient the text crosses in part (not judged), large text at
+# 2.99:1 against 3:1 (fails, and reads 2.9), a section revealed on scroll that only shows once
+# it is well inside the screen (measured after the capture scrolls), tiny visually hidden
+# text (not tiny-text), an organic blob (one radius value; a pill Chrome writes as 3.35544e+07px
+# is not one), 50 links (walked to the end).
+# Not judged either: text over a large default-shaped (elliptical) radial blob, over a thin
+# strip repeated only across, and over a red-to-green blend whose dark middle it fails.
+PAPER_SITE = ("""<!doctype html><html><head><style>
+body{margin:0;font:16px sans-serif;color:#000;background-color:#fff;background-size:100% 100%,22px 22px;
+ background-image:linear-gradient(90deg,transparent 0 36px,rgba(240,100,46,.22) 0 37.5px,transparent 0),
+ radial-gradient(circle,rgba(24,24,23,.5) 1px,transparent 1.4px)}
+.muted{color:#767676} .stripes{background:linear-gradient(90deg,#000 0 50%,#fff 50% 100%);color:#777}
+.big{font-size:32px;color:#959595} .blob{width:80px;height:80px;background:#eee;border-radius:30px 50px 40px 20px/20px 40px 50px 30px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);font-size:10px}
+.reveal{opacity:0;transition:opacity .3s} .reveal.in{opacity:1} .late{color:#aaa}
+.spot{height:700px;background:#fff radial-gradient(rgba(0,0,0,.9) 100px,transparent 100.4px);color:#000}
+.strip{height:40px;background:#fff linear-gradient(#000,#000) 0 0/100% 4px repeat-x;color:#000}
+.rg{background:linear-gradient(90deg,#f00,#0f0);color:#141414}
+</style></head><body><p class="muted">Quiet note</p><div class="stripes">Striped</div><h2 class="big">Large grey</h2>
+<div class="blob"></div><b style="border-radius:calc(infinity * 1px)">Pill</b><span class="sr">Skip</span><div class="spot">On a spot</div><div class="strip">Under a strip</div>
+<div class="rg">Red to green</div><nav>"""
+              + "".join(f'<a href="#l{i}">L{i}</a> ' for i in range(50))
+              + """</nav><div style="height:2400px"></div><section class="reveal"><p class="late">Late note</p></section>
+<div style="height:900px"></div><script>
+const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && e.target.classList.add("in")),
+  { rootMargin: "0px 0px -28% 0px" });
+document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+</script></body></html>""")
 
 
 # Text spacing: a 20px-tall clipped button whose one line grows past it (fails), a roomy
@@ -313,6 +346,36 @@ class RealCapture(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_real_page_patterns_are_read_as_a_person_sees_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site, project = Path(tmp) / "site", Path(tmp) / "app"
+            site.mkdir()
+            project.mkdir()
+            (site / "index.html").write_text(PAPER_SITE)
+            SimpleHTTPRequestHandler.log_message = lambda *a: None
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(site)))
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                run = visual.capture(project, {"base_url": f"http://127.0.0.1:{srv.server_address[1]}",
+                                               "routes": ["/", "/missing.html"], "viewports": [390, 1440],
+                                               "themes": ["light"]}, PLAYWRIGHT, None)
+                missing = [s for s in run["shots"] if s["route"] == "/missing.html"]
+                self.assertTrue(missing and all(s["status"] == "error" and "HTTP 404" in s["error"] for s in missing))
+                row = {c["check"]: c for c in run["checks"] if c["route"] == "/" and c.get("viewport") in (390, 1440)
+                       and (c["check"] != "tiny-text" or c["viewport"] == 390)}
+                tc = row["text-contrast"]
+                self.assertEqual(tc["status"], "fail")
+                self.assertIn("h2.big 2.9:1 (needs 3:1)", tc["items"])
+                self.assertIn("p.late 2.3:1 (needs 4.5:1)", tc["items"])
+                self.assertNotIn("p.muted", " ".join(tc["items"]))
+                self.assertIn("4 not judged (4 over a gradient it passes only in part)", tc["detail"])
+                self.assertEqual(row["tiny-text"]["status"], "pass")
+                self.assertIn("1 distinct rendered corner radii", row["radius-scale"]["detail"])
+                self.assertIn("Tab went through 50 elements and left the page", row["keyboard-trap"]["detail"])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
     def test_text_spacing_override_finds_clipped_text(self):
         with tempfile.TemporaryDirectory() as tmp:
             site, project = Path(tmp) / "site", Path(tmp) / "app"
@@ -355,8 +418,9 @@ class RealCapture(unittest.TestCase):
                 self.assertEqual(light["status"], "fail")
                 self.assertEqual(light["items"], ["p.muted 2.8:1 (needs 4.5:1) x2"])
                 self.assertEqual([t["classes"] for t in light["targets"]], [["muted"], ["muted"]])
-                self.assertIn("4 text elements measured at rest; 2 below", light["detail"])
-                self.assertIn("7 not judged", light["detail"])
+                self.assertIn("5 text elements measured at rest; 2 below", light["detail"])
+                self.assertIn("7 not judged (2 disabled, 1 gradient-filled, 1 over an image, 1 over something painted "
+                              "that is not its ancestor, 1 transparent text, 1 with a text shadow)", light["detail"])
                 self.assertEqual(dark["items"], ["p.muted 2.5:1 (needs 4.5:1) x2"])
             finally:
                 srv.shutdown()
@@ -425,15 +489,15 @@ class RealCapture(unittest.TestCase):
                                                "viewports": [1440], "themes": ["light"]}, PLAYWRIGHT, None)
                 fc = next(c for c in run["checks"] if c["check"] == "focus-contrast")
                 self.assertEqual((fc["status"], fc["rule_id"]), ("fail", "DK_FOCUS_OUTLINE_REMOVED"))
-                self.assertEqual(fc["items"], ["button.pale outline 1.4:1"])
+                self.assertEqual(fc["items"], ["button.pale outline 1.3:1"])
                 self.assertEqual(fc["targets"][0]["classes"], ["pale"])
                 self.assertIn("3 focus indicators measured", fc["detail"])
                 self.assertIn("5 not measurable", fc["detail"])
                 focus = next(c for c in run["checks"] if c["check"] == "state-contrast" and c["state"] == "focus")
                 self.assertEqual((focus["status"], focus["rule_id"]), ("fail", None))
                 self.assertEqual(focus["items"], ["button.dim 1.9:1 focused"])
-                self.assertIn("6 controls focused with text measured; 1 below", focus["detail"])
-                self.assertIn("2 not judged", focus["detail"])  # text over a gradient; an input's value
+                self.assertIn("7 controls focused with text measured; 1 below", focus["detail"])  # one over an opaque gradient
+                self.assertIn("1 not judged", focus["detail"])  # an input's value
             finally:
                 srv.shutdown()
                 srv.server_close()
@@ -454,7 +518,7 @@ class RealCapture(unittest.TestCase):
                 self.assertEqual([c["theme"] for c in hover], ["light", "dark"])
                 h = hover[0]
                 self.assertEqual((h["status"], h["rule_id"]), ("fail", None))
-                self.assertEqual(h["items"], ["button.fade 1.6:1 hovered, 21.0:1 at rest", "a.slow 1.4:1 hovered, 21.0:1 at rest",
+                self.assertEqual(h["items"], ["button.fade 1.6:1 hovered, 21.0:1 at rest", "a.slow 1.3:1 hovered, 21.0:1 at rest",
                                               'a "Six" 1.9:1 hovered, 21.0:1 at rest'])
                 self.assertEqual([t["classes"] for t in h["targets"]], [["fade"], ["slow"], []])
                 self.assertIn("4 controls hovered with text measured; 3 below", h["detail"])

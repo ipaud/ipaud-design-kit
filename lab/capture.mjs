@@ -22,7 +22,7 @@ import { join } from "node:path";
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const NAV_TIMEOUT = 30_000;
 const SETTLE_MS = 400;
-const MAX_TABS = 25;
+const MAX_TABS = 60;
 const TINY_PX = 12;
 const CHANNEL_TOLERANCE = 24; // antialiasing noise per channel, 0-255
 const SAMPLE = 5; // elements listed per check for people
@@ -91,8 +91,9 @@ function pageChecks({ tinyPx, sample, maxTargets }) {
       wideT.push(tgt(el));
     }
     const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
-    if (hasText) {
-      const size = parseFloat(getComputedStyle(el).fontSize);
+    const cs = hasText && getComputedStyle(el);
+    if (hasText && cs.clip === "auto" && r.width > 2 && r.height > 2) {  // visually hidden (sr-only) text is not read by eye
+      const size = parseFloat(cs.fontSize);
       if (size < tinyPx) {
         tiny.push(`${sel(el)} (${size}px)`);
         tinyT.push(tgt(el));
@@ -284,7 +285,7 @@ function designChecks({ sample, maxTargets, maxElements, threshold, pillPx, maxP
     return alphas.get(el);
   };
   const hasText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
-  const fmt = (n) => `${n.toFixed(1)}:1`;
+  const fmt = (n) => `${(Math.floor(n * 10 + 1e-9) / 10).toFixed(1)}:1`;  // floored: 2.99 never reads as 3.0
 
   const els = [...document.body.querySelectorAll("*")].slice(0, maxElements).filter((el) => {
     const r = el.getBoundingClientRect();
@@ -354,9 +355,12 @@ function designChecks({ sample, maxTargets, maxElements, threshold, pillPx, maxP
       }
     }
     // radius and shadow scales
-    const corners = new Set([s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius]);
+    const four = [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius];
+    // An organic shape (elliptical corners) is one radius style, not four radii.
+    const elliptical = four.some((v) => v.includes(" "));
+    const corners = new Set(elliptical && new Set(four).size > 1 ? [four.join(" / ")] : four);
     for (const corner of corners) {  // each value counted once per element
-      if (corner === "0px" || corner.includes("%") || parseFloat(corner) >= pillPx) continue;
+      if (corner === "0px" || corner.includes("%") || Math.max(...corner.split(/[\s/]+/).map(parseFloat)) >= pillPx) continue;
       scale(out.radius, corner, el);
     }
     if (s.boxShadow !== "none") scale(out.shadow, s.boxShadow.slice(0, 200), el);
@@ -432,6 +436,101 @@ function stateContrast(el, { indicator }) {
     }
     return layers.reverse().reduce((bg, c) => over(c, bg), canvasBg);
   };
+  const COLOR = /(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|#[0-9a-fA-F]{3,8}|\btransparent\b/g;
+  const LEADING_COLOR = new RegExp(`^(?:${COLOR.source})`);
+  const TEXTURE_SHARE = 0.05;
+  const MAX_CANDIDATES = 64;
+  const splitTop = (str) => {  // split at commas outside parentheses
+    const out = [];
+    let depth = 0, from = 0;
+    for (let i = 0; i < str.length; i++) {
+      if (str[i] === "(") depth++;
+      else if (str[i] === ")") depth--;
+      else if (str[i] === "," && !depth) { out.push(str.slice(from, i).trim()); from = i + 1; }
+    }
+    return [...out, str.slice(from).trim()];
+  };
+  // Share of its tile a gradient layer paints, from hard px stops: a 1px dot in a 22px tile
+  // or a 1.5px rule is texture, not a colour behind the text.
+  // ponytail: px stops on horizontal or vertical linears and on circles only; any other
+  // layer counts as whole (share 1), so it can only leave text unjudged, never pass it.
+  const paintedShare = (layer, w, h) => {
+    const m = /^(linear|radial)-gradient\((.*)\)$/s.exec(layer);
+    if (!m || !w || !h) return 1;
+    const args = splitTop(m[2]);
+    let axis = h;
+    if (m[1] === "radial" && LEADING_COLOR.test(args[0])) return 1;  // the default shape is an ellipse
+    if (!LEADING_COLOR.test(args[0])) {
+      const dir = args.shift();
+      if (m[1] === "radial") { if (!/^circle\b/.test(dir)) return 1; }
+      else if (/^(?:90|270)deg$|^to (?:left|right)$/.test(dir)) axis = w;
+      else if (!/^(?:0|180)deg$|^to (?:top|bottom)$/.test(dir)) return 1;
+    }
+    const stops = [];
+    for (const a of args) {
+      const c = a.match(LEADING_COLOR);
+      const pos = c ? a.slice(c[0].length).trim().split(/\s+/).filter(Boolean) : [];
+      if (!c || !pos.length || pos.some((p) => !/^-?[\d.]+px$/.test(p))) return 1;
+      const alpha = rgba(c[0])[3];
+      for (const p of pos) stops.push({ at: Math.max(parseFloat(p), stops.length ? stops[stops.length - 1].at : -Infinity), alpha });
+    }
+    const last = stops[stops.length - 1];
+    if (m[1] === "radial") {
+      if (last.alpha > 0) return 1;
+      const k = stops.findLastIndex((st) => st.alpha > 0);
+      return k < 0 ? 0 : Math.PI * stops[k + 1].at ** 2 / (w * h);
+    }
+    let painted = (stops[0].alpha > 0 ? Math.max(stops[0].at, 0) : 0) + (last.alpha > 0 ? Math.max(axis - last.at, 0) : 0);
+    for (let i = 1; i < stops.length; i++) if (stops[i - 1].alpha > 0 || stops[i].alpha > 0) painted += stops[i].at - stops[i - 1].at;
+    return painted / axis;
+  };
+  const mid = (a, b) => {  // halfway, premultiplied as browsers blend gradients
+    const al = (a[3] + b[3]) / 2;
+    return al ? [0, 1, 2].map((i) => (a[i] * a[3] + b[i] * b[3]) / 2 / al).concat(al) : [0, 0, 0, 0];
+  };
+  const tile = (size, box) => {  // one layer's background-size, in px
+    const [x, y = "auto"] = size.split(/\s+/);
+    const len = (v, full) => (/px$/.test(v) ? parseFloat(v) : /%$/.test(v) ? full * parseFloat(v) / 100 : full);
+    return [len(x, box.width), len(y, box.height)];
+  };
+  // What may sit behind text painted over gradients (a dotted page, a tinted hero): the
+  // colours below with each gradient's stops laid over them, texture layers left out.
+  // null for a url() image.
+  const candidates = (node) => {
+    const layers = [];
+    for (let p = node; p; p = p.parentElement) {
+      const ps = getComputedStyle(p);
+      if (/url\(/.test(ps.backgroundImage)) return null;
+      const box = p.getBoundingClientRect();
+      const sizes = splitTop(ps.backgroundSize);
+      const repeats = splitTop(ps.backgroundRepeat);
+      // Each gradient layer, bottom first. One whose stops are all opaque and that tiles
+      // without gaps hides what is under it, so that colour is no longer a candidate.
+      const grads = ps.backgroundImage === "none" ? [] : splitTop(ps.backgroundImage)
+        .map((layer, i) => ({ layer, size: sizes[i % sizes.length], repeat: repeats[i % repeats.length] }))
+        .filter(({ layer, size }) => paintedShare(layer, ...tile(size, box)) >= TEXTURE_SHARE)
+        .map(({ layer, repeat }) => {
+          const stops = (layer.match(COLOR) || []).map(rgba);
+          // Between two stops the colour is blended, and a blend can be darker or lighter than
+          // both ends (red to green passes through a dark olive): the midpoints are tried too.
+          const mids = stops.slice(1).map((b, i) => mid(stops[i], b));
+          return { stops: [...stops, ...mids],
+            covers: stops.length > 0 && stops.every((st) => st[3] >= 1) && /^(?:repeat|round)(?: (?:repeat|round))?$/.test(repeat) };
+        }).reverse();
+      const c = rgba(ps.backgroundColor);
+      layers.push({ c, grads });
+      if (c[3] >= 1) break;
+    }
+    let out = [canvasBg];
+    for (const { c, grads } of layers.reverse()) {
+      out = out.map((b) => (c[3] > 0 ? over(c, b) : b));
+      for (const { stops, covers } of grads) {
+        if (stops.length) out = out.flatMap((b) => [...(covers ? [] : [b]), ...stops.map((st) => over(st, b))]);
+        if (out.length > MAX_CANDIDATES) return out;  // too many layers to try them all: the caller does not judge
+      }
+    }
+    return out;
+  };
   const s = getComputedStyle(el);
   const behind = backdrop(el);
   const own = rgba(s.backgroundColor);
@@ -444,10 +543,26 @@ function stateContrast(el, { indicator }) {
   for (let p = el; p; p = p.parentElement) if (parseFloat(getComputedStyle(p).opacity) < 1) faded = true;
   const disabled = !!el.closest(':disabled, [aria-disabled="true"]');  // also text inside a disabled control or fieldset
   const fill = rgba(s.webkitTextFillColor || s.color);  // what the glyphs are painted with
+  // Over gradients the text is judged only when it passes, or fails, over every colour that
+  // may be behind it; a mix (a dark band under white text) is not judged.
+  let mixed = false;
+  let overGradient = null;
+  if (!surface && !disabled && !faded) {
+    const cands = candidates(el);
+    if (cands && cands.length > MAX_CANDIDATES) mixed = true;
+    else if (cands) {
+      const rs = cands.map((b) => ratio(over(fill, b), b));
+      const lo = Math.min(...rs), hi = Math.max(...rs);
+      if (lo >= needed) overGradient = lo;
+      else if (hi < needed) overGradient = hi;
+      else mixed = true;
+    }
+  }
   const textWhy = disabled ? "disabled" : faded ? "faded by opacity" : !(el.innerText && el.innerText.trim()) ? "no text"
-    : fill[3] === 0 ? "transparent text" : s.textShadow !== "none" ? "a text shadow"
-    : !surface ? "an image or gradient behind it" : "";
-  const text = textWhy ? null : { ratio: ratio(over(fill, surface), surface), needed };
+    : fill[3] === 0 ? "transparent text" : s.textShadow !== "none" ? "with a text shadow"
+    : mixed ? "over a gradient it passes only in part"
+    : !surface && overGradient === null ? "over an image" : "";
+  const text = textWhy ? null : { ratio: surface ? ratio(over(fill, surface), surface) : overGradient, needed };
   // Only what focus itself changed is the indicator: a resting ring or border is not.
   let ring = null;
   let why = "focus changes no outline or ring";
@@ -481,7 +596,8 @@ function stateContrast(el, { indicator }) {
   };
 }
 
-const fmt = (n) => `${n.toFixed(1)}:1`;
+// Floored to one decimal, so a ratio just under a threshold (2.99 against 3:1) never reads as meeting it.
+const fmt = (n) => `${(Math.floor(n * 10 + 1e-9) / 10).toFixed(1)}:1`;
 const INDICATOR_RATIO = 3;
 
 // WCAG 1.4.3 at rest, page-wide: every visible element with text of its own, measured as
@@ -494,6 +610,8 @@ function textContrast(measure, { sample, maxTargets, maxElements, budgetMs }) {
   const groups = new Map();
   const targets = [];
   let measured = 0, unmeasured = 0, failing = 0, read = 0, cut = "";
+  const why = new Map();  // reason -> count, for the detail
+  const skip = (reason) => { unmeasured++; why.set(reason, (why.get(reason) || 0) + 1); };
   // Things painted that are not the text's ancestors: an <img> or video under a hero title, a
   // background image, a positioned panel with a fill. Text over one of them is not judged:
   // its real backdrop is not the ancestors' colour.
@@ -517,20 +635,22 @@ function textContrast(measure, { sample, maxTargets, maxElements, budgetMs }) {
     const s = getComputedStyle(el);
     const r = el.getBoundingClientRect();
     if (r.width <= 2 || r.height <= 2 || s.visibility === "hidden" || s.clip !== "auto") continue;  // not seen
-    if (s.webkitBackgroundClip === "text" || s.backgroundClip === "text" || overPainted(el, box(r))) { unmeasured++; continue; }
+    if (s.webkitBackgroundClip === "text" || s.backgroundClip === "text") { skip("gradient-filled"); continue; }
+    if (overPainted(el, box(r))) { skip("over something painted that is not its ancestor"); continue; }
     const m = measure(el, { indicator: false });
-    if (!m.text) { unmeasured++; continue; }
+    if (!m.text) { skip(m.textWhy); continue; }
     measured++;
     if (m.text.ratio >= m.text.needed) continue;
     failing++;
-    const key = `${m.label} ${m.text.ratio.toFixed(1)}:1 (needs ${m.text.needed}:1)`;
+    const key = `${m.label} ${(Math.floor(m.text.ratio * 10 + 1e-9) / 10).toFixed(1)}:1 (needs ${m.text.needed}:1)`;
     const g = groups.get(key) || { n: 0, ratio: m.text.ratio };
     groups.set(key, { ...g, n: g.n + 1 });
     if (targets.length < maxTargets) targets.push(m.target);
   }
   const items = [...groups].sort((a, b) => a[1].ratio - b[1].ratio).slice(0, sample)
     .map(([k, g]) => (g.n > 1 ? `${k} x${g.n}` : k));
-  return { measured, unmeasured, count: failing, items, targets, cut };
+  const reasons = [...why].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k}`).join(", ");
+  return { measured, unmeasured, count: failing, items, targets, cut, reasons };
 }
 
 // WCAG 2.4.11 Focus Not Obscured: is the focused element entirely hidden by other content
@@ -875,9 +995,45 @@ function withGlobals(route, theme) {
 }
 
 async function load(page, route, theme = job.themes ? job.themes[0] : "light") {
-  await page.goto(target(withGlobals(route, theme)), { waitUntil: "load", timeout: NAV_TIMEOUT });
+  const response = await page.goto(target(withGlobals(route, theme)), { waitUntil: "load", timeout: NAV_TIMEOUT });
+  // A route the dev server does not have is a capture error, not a page to judge.
+  if (response && response.status() >= 400) throw new Error(`the dev server answered HTTP ${response.status()} for ${route}`);
   if (job.storybook) await storyRendered(page);
+  else await wake(page);
   await page.waitForTimeout(SETTLE_MS);
+}
+
+// Content revealed on scroll stays hidden (opacity 0) until it has been on screen: when
+// some sits below the fold, bring
+// the page through the viewport once, back to where it was (a #hash route keeps its place),
+// and let the reveals finish. Scrolling stops after WAKE_SCROLL_MS (a very long or endless
+// page is woken in part); finite time-based animations get WAKE_MS more.
+const WAKE_STEPS = 60;  // half a viewport each: reveal triggers often sit well inside the screen
+const WAKE_SCROLL_MS = 3000;
+const WAKE_MS = 1500;
+async function wake(page) {
+  await page.evaluate(async ({ steps, budget, ms }) => {
+    const frame = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 30)); setTimeout(r, 100); });
+    // Only a page with something hidden below the fold has anything to wake: the others
+    // (and their compositors) are left alone.
+    const hidden = [...document.body.querySelectorAll("*")].slice(0, 5000)
+      .some((el) => el.getBoundingClientRect().top >= innerHeight && getComputedStyle(el).opacity === "0");
+    if (!hidden) return;
+    const [start, from, step] = [performance.now(), scrollY, innerHeight / 2];
+    const end = document.documentElement.scrollHeight;
+    for (let i = 1; i <= steps && i * step < end && performance.now() - start < budget; i++) {
+      scrollTo({ top: i * step, behavior: "instant" });
+      await frame();
+    }
+    scrollTo({ top: from, behavior: "instant" });
+    await frame();
+    await Promise.race([
+      Promise.all(document.getAnimations().filter((a) => a.timeline instanceof DocumentTimeline && a.effect
+        && a.effect.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))),
+      new Promise((r) => setTimeout(r, ms)),
+    ]);
+  }, { steps: WAKE_STEPS, budget: WAKE_SCROLL_MS, ms: WAKE_MS })
+    .catch(() => {});  // ponytail: a page that navigates mid-scroll is read as it lands, unwoken
 }
 
 // Storybook's preview marks <body> once a story has rendered (sb-show-main),
@@ -1062,8 +1218,7 @@ async function captureMode(b, result) {
             result.checks.push(tc.error ? { ...base, check: "text-contrast", rule_id: null, status: "error", detail: tc.error, items: [] } : {
               ...base, check: "text-contrast", rule_id: null, status: tc.count ? "fail" : tc.measured ? "pass" : "n/a",
               detail: `${count(tc.measured, "text element", "text elements")} measured at rest; ${tc.count} below the WCAG ratio ` +
-                `(4.5:1, or 3:1 for large text)${tc.unmeasured ? `; ${tc.unmeasured} not judged (over an image, a gradient or a ` +
-                "positioned panel, gradient-filled or transparent, with a text shadow, faded by opacity, or disabled)" : ""}` +
+                `(4.5:1, or 3:1 for large text)${tc.unmeasured ? `; ${tc.unmeasured} not judged (${tc.reasons})` : ""}` +
                 `${tc.cut ? ` (${tc.cut})` : ""}`,
               items: tc.items, targets: tc.targets });
             const rt = await reducedTransparency(page, d.glass.panels);

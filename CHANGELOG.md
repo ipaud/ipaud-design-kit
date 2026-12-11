@@ -3,11 +3,30 @@
 All notable changes to the IPAUD Design Kit. Format follows [Keep a Changelog](https://keepachangelog.com/);
 versions follow semver. 0.3.0 to 0.14.0 were built on one local branch before the first publication.
 
+## [0.22.0] — 2026-12-11
+
+From the first full run on a real project (a Next.js site). Each fix has a synthetic reproduction in the tests.
+
+### Fixed
+
+- `text-contrast` judged almost nothing on a page with a textured background. A gradient layer that paints under 5% of its tile (a dot grid, a thin margin rule) is now texture and left out; text over gradients is judged when it passes, or fails, against every colour that may be behind it (each stop and the blend halfway between stops), and an opaque gradient that repeats on both axes hides the colour under it (white text on a dark gradient hero is now judged). The detail breaks the not-judged count down by reason.
+- Content revealed on scroll was read while still hidden (`opacity: 0`). A page with hidden content below the fold is scrolled through once, half a viewport at a time (at most 3 s), back to where they were, before they are read, and finite animations get up to 1.5 s more to end.
+- Contrast ratios were rounded, so 2.99:1 read "3.0:1 (needs 3:1)". They are now floored to one decimal.
+- `keyboard-trap` gave `n/a` on ordinary pages with more than 25 Tab stops; the walk now goes up to 60.
+- `tiny-text` counted visually hidden text (`sr-only` skip links).
+- `radius-scale` counted an organic shape (four elliptical corners) as four radii; it now counts once.
+- A route the dev server answered with HTTP 404 was captured and judged as a page; any status of 400 or above (a login wall's 401 or 403 too) is now a capture error.
+- `scan.py` said "no AKOS found" when AKOS was there but could not start (an old Python on `PATH`, a crash, an old AKOS). It now names AKOS and says why: in akos mode as the error, in auto mode in the note before falling back to standalone.
+
+### Documented
+
+- Capture through the host the dev server prints: Next.js blocks its development resources for other origins, so a page captured through `127.0.0.1` when the server printed `localhost` never hydrates.
+
 ## [0.21.0] — 2026-12-11
 
 ### Added
 
-- `keyboard-trap` render check (WCAG 2.1.2 No Keyboard Trap, level A), in the Tab walk (widest viewport, first theme): Tab past a page's last element lands on `<body>`, so a walk that meets an element again first is caught in a loop. Escape is then pressed: a loop that lets go (focus back on `<body>` or on an element before the loop, as a dialog that keeps focus on purpose does) passes; one that holds on fails, listed as `button.in1 (loop of 2)`. A walk that reaches neither within 25 Tab stops is `n/a`. Pages and stories, Lab only (no static rule).
+- `keyboard-trap` render check (WCAG 2.1.2 No Keyboard Trap, level A), in the Tab walk (widest viewport, first theme): Tab past a page's last element lands on `<body>`, so a walk that meets an element again first is caught in a loop. Escape is then pressed: a loop that lets go (focus back on `<body>` or on an element before the loop, as a dialog that keeps focus on purpose does) passes; one that holds on fails, listed as `button.in1 (loop of 2)`. A walk that reaches neither within 25 Tab stops (60 since 0.22) is `n/a`. Pages and stories, Lab only (no static rule).
 
 ### Fixed
 
