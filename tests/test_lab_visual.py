@@ -242,8 +242,42 @@ body{background:#fff;color:#000;font:16px sans-serif} .muted{color:#999} h1{colo
 </body></html>"""
 
 
+# Text spacing: a 20px-tall clipped button whose one line grows past it (fails), a roomy
+# clipped card (passes), a box already cutting its text (not counted) and visually hidden
+# text (skipped). Transitions on every property do not delay the override or its removal.
+SPACING_SITE = """<!doctype html><html><head><style>
+body{font:16px/1 sans-serif;letter-spacing:0;transition:all 1s} .btn{display:block;height:20px;overflow:hidden;width:200px;transition:all 1s}
+.card{height:200px;overflow:hidden;width:300px} .full{height:20px;overflow:hidden;width:60px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+</style></head><body><a class="btn" href="#b">Buy now</a><div class="card"><p>Short card text.</p></div>
+<div class="full">A long sentence that never fitted in this box at all</div><span class="sr">Hidden</span></body></html>"""
+
+
 @unittest.skipUnless(PLAYWRIGHT, "set IPAUD_TEST_PLAYWRIGHT_DIR to a folder with node_modules/playwright")
 class RealCapture(unittest.TestCase):
+    def test_text_spacing_override_finds_clipped_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site, project = Path(tmp) / "site", Path(tmp) / "app"
+            site.mkdir()
+            project.mkdir()
+            (site / "index.html").write_text(SPACING_SITE)
+            SimpleHTTPRequestHandler.log_message = lambda *a: None
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(site)))
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                run = visual.capture(project, {"base_url": f"http://127.0.0.1:{srv.server_address[1]}", "routes": ["/"],
+                                               "viewports": [390], "themes": ["light"]}, PLAYWRIGHT, None)
+                sp = next(c for c in run["checks"] if c["check"] == "text-spacing")
+                self.assertEqual((sp["status"], sp["rule_id"]), ("fail", None))
+                self.assertEqual(sp["items"], ["a.btn cuts its text"])
+                self.assertEqual(sp["targets"][0]["classes"], ["btn"])
+                self.assertIn("3 clipping containers with text read", sp["detail"])
+                self.assertIn("1 cut text that fitted before; 1 already cut before", sp["detail"])
+                self.assertNotIn("could not be removed", sp["detail"])  # later checks see the page's own spacing
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
     def test_resting_text_contrast_is_measured_page_wide(self):
         with tempfile.TemporaryDirectory() as tmp:
             site, project = Path(tmp) / "site", Path(tmp) / "app"

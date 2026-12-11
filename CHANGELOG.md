@@ -3,6 +3,12 @@
 All notable changes to the IPAUD Design Kit. Format follows [Keep a Changelog](https://keepachangelog.com/);
 versions follow semver. 0.3.0 to 0.14.0 were built on one local branch before the first publication.
 
+## [0.20.0] — 2026-12-11
+
+### Added
+
+- `text-spacing` render check (WCAG 1.4.12 Text Spacing, AA), at the narrowest viewport in the first theme: the criterion's spacing (line height 1.5, paragraph spacing 2em, letter spacing 0.12em, word spacing 0.16em) is forced through a constructed stylesheet, and every container that clips text (`overflow: hidden` or `clip`, line clamp) is read before and after. One that cuts text that fitted before fails; one already cutting it is counted, not failed. The override is removed afterwards and the check says so if it could not be; a page that does not take it gets `n/a`. Pages and stories, Lab only (no static rule).
+
 ## [0.19.0] — 2026-12-11
 
 ### Added

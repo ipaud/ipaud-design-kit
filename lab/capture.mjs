@@ -180,6 +180,62 @@ function targetSize({ selector, px, sample, maxTargets, limit }) {
   return { measured: list.length, count: failing, spaced, exempt, items, targets, capped: seen.length > limit };
 }
 
+// WCAG 1.4.12 Text Spacing, AA: with line height 1.5, paragraph spacing 2em, letter spacing
+// 0.12em and word spacing 0.16em forced, no text may be lost. Containers that clip (overflow
+// hidden or clip, line clamp) are read before and after; one that cuts text that fitted
+// before fails. The spacing comes from a constructed stylesheet, removed afterwards; when the
+// page does not take it, nothing is judged.
+const SPACING_CSS = "* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important;" +
+  " transition: none !important; }" +
+  " p { margin-bottom: 2em !important; }";
+async function textSpacing({ css, sample, maxTargets, maxElements }) {
+  const frame = () => new Promise((r) => { requestAnimationFrame(() => r()); setTimeout(r, 500); });
+  const name = (el) => {
+    const named = `${el.id ? `#${el.id.slice(0, 100)}` : ""}${[...el.classList].slice(0, 2).map((c) => `.${c.slice(0, 100)}`).join("")}`;
+    const words = !named && (el.getAttribute("aria-label") || el.innerText || "").trim().replace(/\s+/g, " ").slice(0, 30);
+    return `${el.tagName.toLowerCase()}${named}${words ? ` "${words}"` : ""}`;
+  };
+  const tgt = (el) => ({ tag: el.tagName.toLowerCase(), id: el.id.slice(0, 100),
+    classes: [...el.classList].slice(0, 12).map((c) => c.slice(0, 100)) });
+  const cuts = (el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+  const hides = (v) => v === "hidden" || v === "clip";
+  const boxes = [];
+  let read = 0;
+  for (const el of document.body.querySelectorAll("*")) {
+    if (read++ >= maxElements) break;
+    const s = getComputedStyle(el);
+    if (!hides(s.overflowX) && !hides(s.overflowY) && s.webkitLineClamp === "none") continue;
+    const r = el.getBoundingClientRect();
+    if (!el.textContent.trim()) continue;  // cheap first, before layout-bound reads
+    if (r.width <= 2 || r.height <= 2 || s.clip !== "auto" || s.visibility === "hidden" || !(el.innerText || "").trim()) continue;
+    boxes.push({ el, before: cuts(el) });
+  }
+  if (!boxes.length) return { applied: true, checked: 0, count: 0, already: 0, items: [], targets: [] };
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(css);
+  sheet.ipaudSpacing = true;  // so a caller can take it out if this function dies half-way
+  const kept = [...document.adoptedStyleSheets];  // a live array in Chrome: copy it, or the override stays
+  const own = getComputedStyle(document.body).letterSpacing;
+  const out = { applied: false };
+  document.adoptedStyleSheets = [...kept, sheet];
+  try {
+    await frame();
+    await frame();
+    const size = parseFloat(getComputedStyle(document.body).fontSize);
+    const now = parseFloat(getComputedStyle(document.body).letterSpacing) || 0;
+    if (Math.abs(now - 0.12 * size) > 0.5) return out;  // a CSP or a shadow root kept it out
+    const lost = boxes.filter((b) => !b.before && cuts(b.el));
+    return Object.assign(out, { applied: true, checked: boxes.length, count: lost.length, already: boxes.filter((b) => b.before).length,
+      items: lost.slice(0, sample).map((b) => `${name(b.el)} cuts its text`), targets: lost.slice(0, maxTargets).map((b) => tgt(b.el)) });
+  } finally {
+    document.adoptedStyleSheets = kept;
+    // Taking `transition: none` away starts the page's own transitions back: end them now.
+    for (const a of document.getAnimations()) if (a instanceof CSSTransition) try { a.finish(); } catch { /* not finishable */ }
+    await frame();
+    out.restored = getComputedStyle(document.body).letterSpacing === own;  // later checks must see the page's own spacing
+  }
+}
+
 // Rendered counterparts of the design rules: transition-all, gradient text
 // contrast, contrast through translucent panels, radius and shadow scales.
 function designChecks({ sample, maxTargets, maxElements, threshold, pillPx, maxPanels, maxGlassText, budgetMs }) {
@@ -921,6 +977,21 @@ async function captureMode(b, result) {
                 `${ts.exempt ? `; ${ts.exempt} exempt (links inside a sentence, browser-drawn checkboxes and radios)` : ""}` +
                 `${ts.capped ? ` (first ${MAX_POINTER_TARGETS})` : ""}`,
               items: ts.items, targets: ts.targets });
+            const sp = await page.evaluate(textSpacing, { css: SPACING_CSS, sample: SAMPLE, maxTargets: MAX_TARGETS, maxElements: MAX_ELEMENTS })
+              .catch((err) => ({ error: errorText(err) }));
+            if (sp.error) {  // its finally may not have run: never leave the override for the checks after it
+              await page.evaluate(() => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => !x.ipaudSpacing); })
+                .catch(() => {});
+            }
+            result.checks.push(sp.error ? { ...base, check: "text-spacing", rule_id: null, status: "error", detail: sp.error, items: [] }
+              : !sp.applied ? { ...base, check: "text-spacing", rule_id: null, status: "n/a", items: [],
+                detail: "the page did not take the WCAG 1.4.12 spacing override, so nothing was judged" }
+              : { ...base, check: "text-spacing", rule_id: null, status: sp.count ? "fail" : sp.checked ? "pass" : "n/a",
+                detail: `${count(sp.checked, "clipping container", "clipping containers")} with text read with WCAG 1.4.12 spacing ` +
+                  `(line height 1.5, paragraphs 2em, letters 0.12em, words 0.16em); ${sp.count} cut text that fitted before` +
+                  `${sp.already ? `; ${sp.already} already cut before (not counted)` : ""}` +
+                  `${sp.restored === false ? "; the override could not be removed, later checks on this page may be off" : ""}`,
+                items: sp.items, targets: sp.targets });
           }
           if (width === Math.max(...job.viewports)) {
             const d = await page.evaluate(designChecks, { sample: SAMPLE, maxTargets: MAX_TARGETS, maxElements: MAX_ELEMENTS,
