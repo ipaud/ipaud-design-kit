@@ -222,6 +222,20 @@ The file (`schema: ipaud-lab-evidence/1`) carries the run and motion comparison 
 
 Not built: tying elements to findings by source maps (the match is by name).
 
+## What 0.18 built: target size
+
+`target-size` (WCAG 2.5.8 Target Size (Minimum), AA) runs with `tiny-text`: narrowest viewport, first theme, pages and stories. It reads every element matching the Lab's control selector (`a[href]`, `button`, form fields, `summary`, `[role=button]`, `[role=link]`, focusable `[tabindex]`; up to 500) and follows the criterion:
+
+| Case | Treatment |
+|---|---|
+| at least 24x24 CSS px | passes; a control's `<label>`s are added to its box first (clicking a label activates the control) |
+| smaller | passes when a 24px circle centred on it meets no other target's box and no other undersized target's circle (the spacing exception); fails otherwise, listed as `button.icon 16x16 (next to button.close)` |
+| inline link whose block holds text of its own (not only other controls' text) | exempt (inline exception): a link in a sentence is, a row of footer links or a breadcrumb is not |
+| checkbox or radio with `appearance: auto` | exempt (user-agent control exception); `select` and `textarea` are measured |
+| `:disabled` (also inside a disabled `fieldset`), `visibility: hidden`, `pointer-events: none`, 2px or smaller, moved off the page | not a target, not counted |
+
+A link wrapped over several lines is sized by its largest line box. Targets nested in one another (a button inside a link) are not compared with each other; siblings inside the same card are. A failure inside the check gives an `error` row, never a lost route. Lab only (`rule_id: null`). Not handled: targets clipped by a collapsed `overflow: hidden` parent still count; the equivalent-control and essential exceptions need a person; overlapping targets are judged by their boxes, not by which one receives the click.
+
 ## What 0.17 built: focus not obscured
 
 `focus-obscured` (WCAG 2.4.11, AA) runs inside the `focus-visible` Tab walk (widest viewport, first theme; pages and stories). For each focused element, once the page stops scrolling (smooth scrolling) and its focus transitions settle, nine points spread over its part inside the viewport are hit-tested with `elementFromPoint`. A hit covers the element when it is not the element, a descendant, an ancestor or one of its `<label>`s, and when it, or an ancestor not shared with the element, paints something: a background colour with any alpha (read through a canvas, so `oklab(… / 0)` counts as transparent) or image, an image, video, canvas or SVG, or its own text. All nine covered fails; some covered is counted as partly hidden (2.4.12, AAA: reported, not failed). An element entirely outside the viewport when focused (a closed drawer, a link moved off-screen) is counted apart and not failed: that is a focus-visibility question to check by hand. Elements 2px or smaller, with `clip`, `opacity: 0`, `visibility: hidden` or `pointer-events: none` are not judged: hit-testing passes through them (an `sr-only` checkbox styled through a sibling would otherwise read as hidden by its own decoration). Lab only (`rule_id: null`).
