@@ -27,6 +27,13 @@ const TINY_PX = 12;
 const CHANNEL_TOLERANCE = 24; // antialiasing noise per channel, 0-255
 const SAMPLE = 5; // elements listed per check for people
 const MAX_TARGETS = 50; // elements recorded per check for matching with static findings
+const MAX_ELEMENTS = 5000; // elements read per page by the design checks
+const SCALE_THRESHOLD = 4; // distinct radii or shadows, as in the static rules
+const PILL_PX = 999;
+const MAX_PANELS = 50; // backdrop-filter panels measured per page
+const MAX_GLASS_TEXT = 500; // text elements read inside panels per page
+const DESIGN_BUDGET_MS = 10000; // in-page time for the design checks
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const MAX_PAGE_HEIGHT = 8000; // full-page shots taller than this are clipped (and marked)
 const DEAD_PROXY = "http://127.0.0.1:1";
 
@@ -60,8 +67,8 @@ function pageChecks({ tinyPx, sample, maxTargets }) {
   const tgt = (el) => ({ tag: el.tagName.toLowerCase(), id: el.id.slice(0, 100),
     classes: [...el.classList].slice(0, 12).map((c) => c.slice(0, 100)) });
   const sel = (el) => {
-    const id = el.id ? `#${el.id}` : "";
-    const cls = [...el.classList].slice(0, 2).map((c) => `.${c}`).join("");
+    const id = el.id ? `#${el.id.slice(0, 100)}` : "";
+    const cls = [...el.classList].slice(0, 2).map((c) => `.${c.slice(0, 100)}`).join("");
     return `${el.tagName.toLowerCase()}${id}${cls}`;
   };
   const width = window.innerWidth;
@@ -97,6 +104,167 @@ function pageChecks({ tinyPx, sample, maxTargets }) {
       targets: wideT.slice(0, maxTargets) },
     tiny: { items: tiny.slice(0, sample), count: tiny.length, targets: tinyT.slice(0, maxTargets) },
   };
+}
+
+// Rendered counterparts of the design rules: transition-all, gradient text
+// contrast, contrast through translucent panels, radius and shadow scales.
+function designChecks({ sample, maxTargets, maxElements, threshold, pillPx, maxPanels, maxGlassText, budgetMs }) {
+  const started = performance.now();
+  const tgt = (el) => ({ tag: el.tagName.toLowerCase(), id: el.id.slice(0, 100),
+    classes: [...el.classList].slice(0, 12).map((c) => c.slice(0, 100)) });
+  const sel = (el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id.slice(0, 100)}` : ""}${[...el.classList].slice(0, 2).map((c) => `.${c.slice(0, 100)}`).join("")}`;
+  // Any CSS colour to sRGB through a 1x1 canvas (oklch, color-mix and friends included).
+  const ctx = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+  const rgba = (c) => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = "rgba(0, 0, 0, 0)";
+    ctx.fillStyle = c;
+    ctx.fillRect(0, 0, 1, 1);
+    const d = ctx.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2], d[3] / 255];
+  };
+  const over = (fg, bg) => [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3]));
+  const lum = (c) => {
+    const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  const needed = (s) => {
+    const size = parseFloat(s.fontSize);
+    return size >= 24 || (size >= 18.66 && Number(s.fontWeight) >= 700) ? 3 : 4.5;
+  };
+  const cs = getComputedStyle(document.documentElement).colorScheme;
+  const dark = /\bdark\b/.test(cs) && (!/\blight\b/.test(cs) || matchMedia("(prefers-color-scheme: dark)").matches);
+  const canvasBg = dark ? [18, 18, 18] : [255, 255, 255];
+  // Solid colour behind an element, from its parent up; null when an image or gradient is in the way.
+  const backdrop = (el) => {
+    const layers = [];
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (s.backgroundImage !== "none") return null;
+      const c = rgba(s.backgroundColor);
+      if (c[3] > 0) layers.push(c);
+      if (c[3] >= 1) break;
+    }
+    return layers.reverse().reduce((bg, c) => over(c, bg), canvasBg);
+  };
+  const alphas = new WeakMap(); // background alpha per element, read once
+  const alpha = (el) => {
+    if (!alphas.has(el)) alphas.set(el, rgba(getComputedStyle(el).backgroundColor)[3]);
+    return alphas.get(el);
+  };
+  const hasText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+  const fmt = (n) => `${n.toFixed(1)}:1`;
+
+  const els = [...document.body.querySelectorAll("*")].slice(0, maxElements).filter((el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  });
+  const out = { transitionAll: { items: [], targets: [], count: 0 },
+    gradient: { items: [], targets: [], count: 0, measured: 0, unmeasured: 0 },
+    glass: { items: [], targets: [], count: 0, measured: 0, unmeasured: 0, panels: [] },
+    radius: new Map(), shadow: new Map(), timedOut: false, glassCut: false };
+  let glassText = 0;
+  const add = (bucket, el, label) => {
+    bucket.count++;
+    if (bucket.items.length < sample) bucket.items.push(label);
+    if (bucket.targets.length < maxTargets) bucket.targets.push(tgt(el));
+  };
+  const scale = (map, value, el) => {
+    const e = map.get(value) || { count: 0, el };
+    e.count++;
+    map.set(value, e);
+  };
+  for (const [index, el] of els.entries()) {
+    if (performance.now() - started > budgetMs) { out.timedOut = true; break; }
+    const s = getComputedStyle(el);
+    // transition: all
+    const props = s.transitionProperty.split(",").map((x) => x.trim());
+    const durs = s.transitionDuration.split(",").map((x) => parseFloat(x) || 0);
+    if (props.some((p, i) => p === "all" && durs[i % durs.length] > 0)) add(out.transitionAll, el, sel(el));
+    // gradient text
+    const clip = s.backgroundClip === "text" || s.webkitBackgroundClip === "text";
+    if (clip && /gradient\(/.test(s.backgroundImage) && el.textContent.trim()) {
+      const stops = s.backgroundImage.match(/(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|#[0-9a-fA-F]{3,8}/g) || [];
+      const bg = backdrop(el);
+      if (!bg || !stops.length) out.gradient.unmeasured++;
+      else {
+        out.gradient.measured++;
+        const worst = Math.min(...stops.map((c) => ratio(over(rgba(c), bg), bg)));
+        const solid = rgba(s.color)[3] > 0 && rgba(s.webkitTextFillColor || s.color)[3] > 0;
+        if (worst < needed(s)) add(out.gradient, el, `${sel(el)} (${fmt(worst)} at the weakest stop${solid ? "" : ", no solid colour"})`);
+      }
+    }
+    // translucent panels: worst case, black or white content passing beneath the panel's own background
+    const bf = s.backdropFilter && s.backdropFilter !== "none" ? s.backdropFilter : s.webkitBackdropFilter;
+    if (bf && bf !== "none" && out.glass.panels.length >= maxPanels) out.glassCut = true;
+    else if (bf && bf !== "none") {
+      out.glass.panels.push(index);
+      const own = rgba(s.backgroundColor);
+      const bases = [[0, 0, 0], [255, 255, 255]].map((b) => over(own, b));
+      let worst = null; // [ratio, needed] with the smallest ratio / needed
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT);
+      for (let t = el; t; t = walk.nextNode()) {
+        if (!hasText(t)) continue;
+        if (++glassText > maxGlassText) { out.glassCut = true; break; }
+        let blocked = false;  // an opaque layer between text and panel: not over the glass
+        for (let p = t; p && p !== el && !blocked; p = p.parentElement) blocked = alpha(p) >= 0.85;
+        if (blocked) continue;
+        const ts = getComputedStyle(t);
+        const fg = rgba(ts.color);
+        if (fg[3] === 0) { out.glass.unmeasured++; continue; } // transparent fill (gradient text): its own check
+        for (const b of bases) {
+          const r = ratio(over(fg, b), b);
+          if (!worst || r / needed(ts) < worst[0] / worst[1]) worst = [r, needed(ts)];
+        }
+      }
+      if (worst) {
+        out.glass.measured++;
+        if (worst[0] < worst[1]) add(out.glass, el, `${sel(el)} (${fmt(worst[0])} in the worst case, needs ${worst[1]}:1)`);
+      }
+    }
+    // radius and shadow scales
+    const corners = new Set([s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius]);
+    for (const corner of corners) {  // each value counted once per element
+      if (corner === "0px" || corner.includes("%") || parseFloat(corner) >= pillPx) continue;
+      scale(out.radius, corner, el);
+    }
+    if (s.boxShadow !== "none") scale(out.shadow, s.boxShadow.slice(0, 200), el);
+  }
+  const summarize = (map) => {
+    const entries = [...map.entries()].sort((a, b) => b[1].count - a[1].count);
+    return { distinct: entries.length, items: entries.slice(0, sample).map(([v, e]) => `${v} ×${e.count}`),
+      targets: entries.slice(0, maxTargets).map(([, e]) => tgt(e.el)), fail: entries.length >= threshold };
+  };
+  return { ...out, radius: summarize(out.radius), shadow: summarize(out.shadow), elements: els.length };
+}
+
+// Count translucent panels whose look changes when reduced transparency is requested.
+async function reducedTransparency(page, panels) {
+  if (!panels.length) return null;
+  const read = () => page.evaluate((idx) => {
+    const els = [...document.body.querySelectorAll("*")].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+    return idx.map((i) => els[i] ? [getComputedStyle(els[i]).backdropFilter, getComputedStyle(els[i]).backgroundColor].join("|") : "");
+  }, panels);
+  let cdp = null;
+  try {
+    const before = await read();
+    cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] });
+    const after = await read();
+    return before.filter((b, i) => b !== after[i]).length;
+  } catch {
+    return null;
+  } finally {
+    // Always undo the emulation: it would otherwise outlive this route on the same page.
+    if (cdp) {
+      await cdp.send("Emulation.setEmulatedMedia", { features: [] }).catch(() => {});
+      await cdp.detach().catch(() => {});
+    }
+  }
 }
 
 async function focusCheck(page) {
@@ -282,6 +450,41 @@ async function captureMode(b, result) {
           if (theme === job.themes[0] && width === Math.min(...job.viewports)) {
             result.checks.push({ ...base, check: "tiny-text", rule_id: "DK_TINY_TEXT",
               status: c.tiny.count ? "fail" : "pass", detail: `${c.tiny.count} text elements under ${TINY_PX}px`, items: c.tiny.items, targets: c.tiny.targets });
+          }
+          if (width === Math.max(...job.viewports)) {
+            const d = await page.evaluate(designChecks, { sample: SAMPLE, maxTargets: MAX_TARGETS, maxElements: MAX_ELEMENTS,
+              threshold: SCALE_THRESHOLD, pillPx: PILL_PX, maxPanels: MAX_PANELS, maxGlassText: MAX_GLASS_TEXT,
+              budgetMs: DESIGN_BUDGET_MS });
+            const rt = await reducedTransparency(page, d.glass.panels);
+            const cut = d.timedOut ? ` (stopped after ${DESIGN_BUDGET_MS / 1000} s; later elements not read)`
+              : d.elements >= MAX_ELEMENTS ? ` (first ${MAX_ELEMENTS} elements)` : "";
+            const skipped = (n, why) => n ? `; ${n} not measurable (${why})` : "";
+            result.checks.push({ ...base, check: "gradient-text", rule_id: "DK_GRADIENT_TEXT",
+              status: d.gradient.count ? "fail" : d.gradient.measured ? "pass" : "n/a",
+              detail: `${count(d.gradient.measured, "gradient-filled text element", "gradient-filled text elements")} measured against a solid background; ` +
+                `${d.gradient.count} below the WCAG ratio at their weakest stop` +
+                `${skipped(d.gradient.unmeasured, "image or gradient behind, or no colour stops")}${cut}`, items: d.gradient.items, targets: d.gradient.targets });
+            result.checks.push({ ...base, check: "glass-contrast", rule_id: "DK_GLASS_NO_FALLBACK",
+              status: d.glass.count ? "fail" : d.glass.measured ? "pass" : "n/a",
+              detail: `${count(d.glass.panels.length, "panel", "panels")} with backdrop-filter; ${d.glass.count} with text below the WCAG ratio ` +
+                `when black or white content passes beneath; reduced transparency changes ` +
+                `${rt === null ? "nothing measurable (not emulated or no panels)" : `${rt} of ${d.glass.panels.length}`}` +
+                `${skipped(d.glass.unmeasured, "transparent text fill")}` +
+                `${d.glassCut ? ` (first ${MAX_PANELS} panels, ${MAX_GLASS_TEXT} text elements)` : ""}${cut}`,
+              items: d.glass.items, targets: d.glass.targets });
+            if (theme === job.themes[0]) {
+              result.checks.push({ ...base, check: "transition-all", rule_id: "DK_TRANSITION_ALL",
+                status: d.transitionAll.count ? "fail" : "pass",
+                detail: `${count(d.transitionAll.count, "element transitions", "elements transition")} every property${cut}`,
+                items: d.transitionAll.items, targets: d.transitionAll.targets });
+              for (const [key, check, rule, what] of [["radius", "radius-scale", "DK_RADIUS_SCALE_DRIFT", "corner radii"],
+                ["shadow", "shadow-scale", "DK_SHADOW_SCALE_DRIFT", "box shadows"]]) {
+                const sc = d[key];
+                result.checks.push({ ...base, check, rule_id: rule, status: sc.fail ? "fail" : "pass",
+                  detail: `${sc.distinct} distinct rendered ${what} (scale drift from ${SCALE_THRESHOLD})${cut}`,
+                  items: sc.items, targets: sc.targets });
+              }
+            }
           }
           if (theme === job.themes[0] && width === Math.max(...job.viewports)) {
             const f = await focusCheck(page);

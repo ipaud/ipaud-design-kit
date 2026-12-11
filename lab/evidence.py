@@ -43,6 +43,11 @@ RENDER_CHECKS = {
     "DK_TINY_TEXT": "tiny-text",
     "DK_FOCUS_OUTLINE_REMOVED": "focus-visible",
     "DK_MOTION_NO_REDUCED_MOTION": "reduced-motion",
+    "DK_TRANSITION_ALL": "transition-all",
+    "DK_GRADIENT_TEXT": "gradient-text",
+    "DK_GLASS_NO_FALLBACK": "glass-contrast",
+    "DK_RADIUS_SCALE_DRIFT": "radius-scale",
+    "DK_SHADOW_SCALE_DRIFT": "shadow-scale",
 }
 MAX_FINDINGS = 10000
 MAX_SOURCE_BYTES = 2 * 1024 * 1024

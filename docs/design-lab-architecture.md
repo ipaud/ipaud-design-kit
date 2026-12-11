@@ -209,6 +209,7 @@ The static rules are Level B: text cannot prove what renders. Four of them have 
 | `DK_TINY_TEXT` | tiny-text |
 | `DK_FOCUS_OUTLINE_REMOVED` | focus-visible |
 | `DK_MOTION_NO_REDUCED_MOTION` | reduced-motion, and elements that still loop in the motion comparison |
+| five design rules | see 0.9 below |
 
 A match is a lead, not proof: the name ties an element to the code, not this line to the failure. Capture records up to 50 failing elements per check as `{tag, id, classes}` for this; the source text is split into words once and looked up, so the cost stays linear in the text, with caps on checks, targets, tokens (2,000), lines per finding and a 30 s budget (findings past it are `untested`). Names too generic to tie an element to one finding (`flex`, `container`, Tailwind scale utilities like `p-4` or `text-sm`) are ignored; arbitrary values (`w-[520px]`, `text-[10px]`) count. A finding whose file changed after the run is marked `stale`. Source text is read only inside the project.
 
@@ -218,4 +219,22 @@ The file (`schema: ipaud-lab-evidence/1`) carries the run and motion comparison 
 |---|---|---|
 | `/api/evidence` | POST | `{scan, run_id?}`: builds and saves the evidence (capture lock, Lab token) |
 
-Not built: tying elements to findings by source maps (the match is by name), render checks for the other eight rules.
+Not built: tying elements to findings by source maps (the match is by name).
+
+## What 0.9 built: design render checks
+
+`capture.mjs` reads computed styles at the largest viewport of every capture (up to 5,000 visible elements, 50 translucent panels with 500 text elements inside them and 10 s a page; the detail says when a cap cut it, and counts elements it could not measure) and adds five checks. They feed `evidence.py` like the first four.
+
+| Check | For rule | How | Themes |
+|---|---|---|---|
+| transition-all | `DK_TRANSITION_ALL` | computed `transition-property: all` with a duration above 0 | first |
+| gradient-text | `DK_GRADIENT_TEXT` | text clipped to a gradient background; each stop composited over the solid colour behind it, the weakest stop against the WCAG ratio (3:1 for large text, 4.5:1 otherwise) | every |
+| glass-contrast | `DK_GLASS_NO_FALLBACK` | text over a `backdrop-filter` panel, worst case: black or white content beneath the panel's own background; text behind an opaque layer (alpha 0.85 or more) is skipped. Then `prefers-reduced-transparency: reduce` is emulated (Chromium CDP, always reset before the next route) and the detail counts the panels that change | every |
+| radius-scale | `DK_RADIUS_SCALE_DRIFT` | distinct rendered corner radii, each value once per element; `0px`, percentages and pills (999px and up) ignored; 4 or more fails, as in the static rule | first |
+| shadow-scale | `DK_SHADOW_SCALE_DRIFT` | distinct rendered `box-shadow` values; 4 or more fails | first |
+
+A gradient, a shadow, a radius or a translucent panel is never a defect by itself: the checks fail on contrast, on transitions that animate every property, and on scales that drift. When there is nothing to measure (no gradient text, no panel with text, or an image or gradient behind the text) gradient-text and glass-contrast say `n/a`, not `pass`. The glass check is a worst case, not a measurement of what passes beneath; a pass there is strong, a fail is a lead. The checks run in the page's JavaScript: a page that overrides `getComputedStyle` can forge its own results, so they are as trustworthy as the dev server.
+
+`DK_RAW_COLOR`, `DK_IMPORTANT` and `DK_GENERIC_COPY` stay static: the rendered page cannot tell a raw colour from a token, an `!important` from a specific selector, or generic copy from deliberate copy.
+
+Not built: contrast over background images, glass contrast against the real content beneath, spacing-scale drift.
