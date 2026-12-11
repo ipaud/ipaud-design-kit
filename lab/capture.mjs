@@ -106,6 +106,80 @@ function pageChecks({ tinyPx, sample, maxTargets }) {
   };
 }
 
+// WCAG 2.5.8 Target Size (Minimum), AA: each pointer target is at least 24x24 CSS px, or a
+// 24px circle centred on it meets no other target and no other undersized target's circle.
+// Exempt: links inside a sentence (inline in a block with other text) and controls the
+// browser draws (checkbox, radio with appearance: auto). A control's <label>s add to its target.
+const TARGET_PX = 24;
+const MAX_POINTER_TARGETS = 500;
+function targetSize({ selector, px, sample, maxTargets, limit }) {
+  const name = (el) => {
+    const named = `${el.id ? `#${el.id.slice(0, 100)}` : ""}${[...el.classList].slice(0, 2).map((c) => `.${c.slice(0, 100)}`).join("")}`;
+    const words = !named && (el.getAttribute("aria-label") || el.innerText || el.value || "").trim().replace(/\s+/g, " ").slice(0, 30);
+    return `${el.tagName.toLowerCase()}${named}${words ? ` "${words}"` : ""}`;
+  };
+  const tgt = (el) => ({ tag: el.tagName.toLowerCase(), id: el.id.slice(0, 100),
+    classes: [...el.classList].slice(0, 12).map((c) => c.slice(0, 100)) });
+  const box = (r) => ({ l: r.left + scrollX, t: r.top + scrollY, r: r.right + scrollX, b: r.bottom + scrollY });
+  // Inline and sharing its block with text that belongs to no control: a link in a sentence,
+  // not a row of footer links.
+  const prosy = new Map();  // block -> has text of its own, read once per block
+  const inSentence = (el) => {
+    if (getComputedStyle(el).display !== "inline") return false;
+    let block = el.parentElement;
+    while (block && getComputedStyle(block).display.startsWith("inline")) block = block.parentElement;
+    if (!block) return false;
+    if (prosy.has(block)) return prosy.get(block);
+    let prose = 0;
+    const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n && prose <= 3; n = walk.nextNode()) {
+      if (!n.parentElement.closest(selector)) prose += n.textContent.replace(/\s+/g, "").length;
+    }
+    prosy.set(block, prose > 3);
+    return prose > 3;
+  };
+  const seen = [...document.querySelectorAll(selector)];
+  const list = [];
+  let exempt = 0;
+  for (const el of seen.slice(0, limit)) {
+    const s = getComputedStyle(el);
+    // A link wrapped over lines is as big as its largest line box, not their union.
+    const r = [...el.getClientRects()].reduce((m, x) => (x.width * x.height > m.width * m.height ? x : m), el.getBoundingClientRect());
+    if (el.matches(":disabled") || s.visibility === "hidden" || s.pointerEvents === "none" || r.width <= 2 || r.height <= 2) continue;
+    if (inSentence(el) || (/^(checkbox|radio)$/.test(el.type) && s.appearance === "auto")) { exempt++; continue; }
+    let b = box(r);
+    if (b.r <= 0 || b.b <= 0 || b.l >= document.documentElement.scrollWidth) continue;  // moved off the page: not pressable
+    for (const l of el.labels || []) {
+      const lr = l.getBoundingClientRect();
+      if (lr.width && lr.height) {
+        const x = box(lr);
+        b = { l: Math.min(b.l, x.l), t: Math.min(b.t, x.t), r: Math.max(b.r, x.r), b: Math.max(b.b, x.b) };
+      }
+    }
+    list.push({ el, b, w: b.r - b.l, h: b.b - b.t, cx: (b.l + b.r) / 2, cy: (b.t + b.b) / 2 });
+  }
+  const half = px / 2;
+  const meetsBox = (a, o) => {
+    const dx = a.cx - Math.max(o.b.l, Math.min(a.cx, o.b.r));
+    const dy = a.cy - Math.max(o.b.t, Math.min(a.cy, o.b.b));
+    return dx * dx + dy * dy < half * half;
+  };
+  const small = list.filter((a) => a.w < px || a.h < px);
+  let spaced = 0;
+  const items = [];
+  const targets = [];
+  let failing = 0;
+  for (const a of small) {
+    const near = list.find((o) => o !== a && !o.el.contains(a.el) && !a.el.contains(o.el) &&
+      (meetsBox(a, o) || ((o.w < px || o.h < px) && Math.hypot(a.cx - o.cx, a.cy - o.cy) < px)));
+    if (!near) { spaced++; continue; }
+    failing++;
+    if (items.length < sample) items.push(`${name(a.el)} ${Math.round(a.w)}x${Math.round(a.h)} (next to ${name(near.el)})`);
+    if (targets.length < maxTargets) targets.push(tgt(a.el));
+  }
+  return { measured: list.length, count: failing, spaced, exempt, items, targets, capped: seen.length > limit };
+}
+
 // Rendered counterparts of the design rules: transition-all, gradient text
 // contrast, contrast through translucent panels, radius and shadow scales.
 function designChecks({ sample, maxTargets, maxElements, threshold, pillPx, maxPanels, maxGlassText, budgetMs }) {
@@ -339,7 +413,7 @@ function stateContrast(el, { indicator }) {
   }
   const named = `${el.id ? `#${el.id.slice(0, 100)}` : ""}${[...el.classList].slice(0, 2).map((c) => `.${c.slice(0, 100)}`).join("")}`;
   // A control with no id or class is told apart by its text: `a "Pricing"`.
-  const words = !named && (el.innerText || el.value || el.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ").slice(0, 30);
+  const words = !named && (el.getAttribute("aria-label") || el.innerText || el.value || "").trim().replace(/\s+/g, " ").slice(0, 30);
   const label = `${el.tagName.toLowerCase()}${named}${words ? ` "${words}"` : ""}`;
   return {
     label, target: { tag: el.tagName.toLowerCase(), id: el.id.slice(0, 100), classes: [...el.classList].slice(0, 12).map((c) => c.slice(0, 100)) },
@@ -786,6 +860,16 @@ async function captureMode(b, result) {
           if (theme === job.themes[0] && width === Math.min(...job.viewports)) {
             result.checks.push({ ...base, check: "tiny-text", rule_id: "DK_TINY_TEXT",
               status: c.tiny.count ? "fail" : "pass", detail: `${c.tiny.count} text elements under ${TINY_PX}px`, items: c.tiny.items, targets: c.tiny.targets });
+            const ts = await page.evaluate(targetSize, { selector: INTERACTIVE, px: TARGET_PX, sample: SAMPLE, maxTargets: MAX_TARGETS,
+              limit: MAX_POINTER_TARGETS }).catch((err) => ({ error: errorText(err) }));
+            if (ts.error) result.checks.push({ ...base, check: "target-size", rule_id: null, status: "error", detail: ts.error, items: [] });
+            else result.checks.push({ ...base, check: "target-size", rule_id: null,
+              status: ts.count ? "fail" : ts.measured ? "pass" : "n/a",
+              detail: `${count(ts.measured, "pointer target", "pointer targets")} measured; ${ts.count} under ${TARGET_PX}x${TARGET_PX}px ` +
+                `without the spacing WCAG 2.5.8 allows${ts.spaced ? `; ${ts.spaced} undersized but spaced enough` : ""}` +
+                `${ts.exempt ? `; ${ts.exempt} exempt (links inside a sentence, browser-drawn checkboxes and radios)` : ""}` +
+                `${ts.capped ? ` (first ${MAX_POINTER_TARGETS})` : ""}`,
+              items: ts.items, targets: ts.targets });
           }
           if (width === Math.max(...job.viewports)) {
             const d = await page.evaluate(designChecks, { sample: SAMPLE, maxTargets: MAX_TARGETS, maxElements: MAX_ELEMENTS,

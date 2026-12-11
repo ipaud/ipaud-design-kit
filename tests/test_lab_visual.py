@@ -202,8 +202,53 @@ body{margin:0;background:#fff} button{position:absolute;height:30px;width:120px}
 <div class="peer"><input type="checkbox" class="sr" id="opt"><span>Opt in</span></div><a class="away" href="#z">Away</a></body></html>"""
 
 
+# Target size: two 16px icon buttons 2px apart (both fail), a lone 16px button with room
+# around it (spaced), a 40px button (passes), a link inside a sentence and a browser-drawn
+# checkbox (exempt), a disabled 10px button (not a target), and a 16px radio whose label
+# makes the target 24px tall (passes); a drawer moved off the page is not measured; a row of
+# small footer links is not a sentence: measured, and far enough apart sideways to pass.
+TARGET_SITE = """<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>
+body{margin:0;font:16px/1.5 sans-serif} .i{position:absolute;width:16px;height:16px;padding:0;border:0;background:#333}
+.a{top:10px;left:10px} .b{top:10px;left:28px} .lone{top:100px;left:150px} .big{position:absolute;top:200px;left:10px;width:40px;height:40px}
+.off{position:absolute;top:300px;left:300px;width:10px;height:10px} p{position:absolute;top:350px;left:10px;margin:0}
+.box{position:absolute;top:420px;left:10px} .opt{position:absolute;top:500px;left:10px;display:block;height:24px}
+.opt input{appearance:none;width:16px;height:16px;margin:4px;background:#333}
+</style></head><body><button class="i a"></button><button class="i b"></button><button class="i lone"></button>
+<button class="big">Go</button><button class="off" disabled></button><p>Read the <a href="#t">terms</a> first.</p>
+<input type="checkbox" class="box"><label class="opt"><input type="radio" name="r" class="pick"> Pick</label>
+<nav style="position:absolute;left:-9999px;font:10px/1 sans-serif"><a href="#1">One</a><a href="#2">Two</a></nav>
+<footer style="position:absolute;top:600px;left:10px;font:10px/1 sans-serif"><a href="#p">Privacy</a> <a href="#c">Cookies</a></footer>
+<fieldset disabled style="position:absolute;top:700px;left:10px"><button class="i" style="position:static"></button><button class="i" style="position:static"></button></fieldset>
+</body></html>"""
+
+
 @unittest.skipUnless(PLAYWRIGHT, "set IPAUD_TEST_PLAYWRIGHT_DIR to a folder with node_modules/playwright")
 class RealCapture(unittest.TestCase):
+    def test_small_pointer_targets_without_spacing_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site, project = Path(tmp) / "site", Path(tmp) / "app"
+            site.mkdir()
+            project.mkdir()
+            (site / "index.html").write_text(TARGET_SITE)
+            SimpleHTTPRequestHandler.log_message = lambda *a: None
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(site)))
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                run = visual.capture(project, {"base_url": f"http://127.0.0.1:{srv.server_address[1]}", "routes": ["/"],
+                                               "viewports": [390, 1440], "themes": ["light", "dark"]}, PLAYWRIGHT, None)
+                rows = [c for c in run["checks"] if c["check"] == "target-size"]
+                self.assertEqual([(c["viewport"], c["theme"]) for c in rows], [(390, "light")])
+                t = rows[0]
+                self.assertEqual((t["status"], t["rule_id"]), ("fail", None))
+                self.assertEqual(t["items"], ["button.i.a 16x16 (next to button.i.b)", "button.i.b 16x16 (next to button.i.a)"])
+                self.assertEqual([x["classes"] for x in t["targets"]], [["i", "a"], ["i", "b"]])
+                self.assertIn("7 pointer targets measured; 2 under 24x24px", t["detail"])
+                self.assertIn("3 undersized but spaced enough", t["detail"])  # the lone button, both footer links
+                self.assertIn("2 exempt", t["detail"])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
     def test_focused_elements_hidden_by_other_content_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             site, project = Path(tmp) / "site", Path(tmp) / "app"

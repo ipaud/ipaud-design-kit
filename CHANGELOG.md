@@ -3,6 +3,12 @@
 All notable changes to the IPAUD Design Kit. Format follows [Keep a Changelog](https://keepachangelog.com/);
 versions follow semver. 0.3.0 to 0.14.0 were built on one local branch before the first publication.
 
+## [0.18.0] — 2026-12-11
+
+### Added
+
+- `target-size` render check (WCAG 2.5.8 Target Size (Minimum), AA), at the narrowest viewport in the first theme: each visible pointer target (links, buttons, form fields, focusable `[tabindex]`) must be at least 24x24 CSS px, or a 24px circle centred on it must meet no other target and no other undersized target's circle. A control's `<label>`s add to its target. Links inside a sentence (a block with text of its own, so not a row of footer links) and browser-drawn checkboxes and radios are exempt; disabled (also through a `fieldset`), `pointer-events: none`, visually hidden and off-page targets are not measured. Pages and stories, Lab only (no static rule).
+
 ## [0.17.0] — 2026-12-11
 
 ### Added
