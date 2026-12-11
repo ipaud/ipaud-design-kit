@@ -183,8 +183,51 @@ body{background:#fff} a,button{display:inline-block;margin:8px;color:#000;backgr
 <a href="#z" style="transition:none">Six</a><style>a[href="#z"]:hover{color:#bbb}</style></body></html>"""
 
 
+# Focus not obscured: a link inside a fixed banner (clear), a button entirely under the
+# banner (hidden), one half under it (partly), one free (clear), one under an invisible
+# click-catcher with a modern-syntax transparent background (clear: it paints nothing), a
+# transparent checkbox and an sr-only checkbox styled through a sibling (not judged), and a
+# link moved off-screen (counted apart, not failed).
+OBSCURED_SITE = """<!doctype html><html><head><style>
+body{margin:0;background:#fff} button{position:absolute;height:30px;width:120px}
+.banner{position:fixed;top:0;left:0;right:0;height:60px;background:#222;color:#fff;z-index:10}
+.under{top:10px;left:300px} .half{top:45px;left:500px} .free{top:200px;left:10px} .ghosted{top:300px;left:10px}
+.catcher{position:fixed;top:280px;left:0;width:400px;height:80px;z-index:5;background:oklab(0 0 0 / 0)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)} .peer{position:absolute;top:450px;left:10px}
+.away{position:absolute;left:-9999px}
+.tick{position:absolute;top:400px;left:10px;opacity:0}
+</style></head><body><div class="banner">Cookies <a href="#ok" class="ok">OK</a></div>
+<button class="under">Under</button><button class="half">Half</button><button class="free">Free</button>
+<button class="ghosted">Ghosted</button><div class="catcher"></div><input type="checkbox" class="tick">
+<div class="peer"><input type="checkbox" class="sr" id="opt"><span>Opt in</span></div><a class="away" href="#z">Away</a></body></html>"""
+
+
 @unittest.skipUnless(PLAYWRIGHT, "set IPAUD_TEST_PLAYWRIGHT_DIR to a folder with node_modules/playwright")
 class RealCapture(unittest.TestCase):
+    def test_focused_elements_hidden_by_other_content_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site, project = Path(tmp) / "site", Path(tmp) / "app"
+            site.mkdir()
+            project.mkdir()
+            (site / "index.html").write_text(OBSCURED_SITE)
+            SimpleHTTPRequestHandler.log_message = lambda *a: None
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(site)))
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                run = visual.capture(project, {"base_url": f"http://127.0.0.1:{srv.server_address[1]}", "routes": ["/"],
+                                               "viewports": [1440], "themes": ["light"]}, PLAYWRIGHT, None)
+                o = next(c for c in run["checks"] if c["check"] == "focus-obscured")
+                self.assertEqual((o["status"], o["rule_id"]), ("fail", None))
+                self.assertEqual(o["items"], ["button.under hidden by div.banner"])
+                self.assertEqual(o["targets"][0]["classes"], ["under"])
+                self.assertIn("5 focused elements hit-tested; 1 entirely hidden", o["detail"])
+                self.assertIn("1 partly hidden", o["detail"])
+                self.assertIn("1 outside the viewport", o["detail"])
+                self.assertIn("2 not judged", o["detail"])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
     def test_focus_indicators_are_measured_against_what_is_behind_them(self):
         with tempfile.TemporaryDirectory() as tmp:
             site, project = Path(tmp) / "site", Path(tmp) / "app"
