@@ -19,14 +19,14 @@ Inside Claude Code:
 
 Or from a local clone: `claude --plugin-dir /absolute/path/to/ipaud-design-kit`.
 
-To update later: `/plugin marketplace update`, then restart the session.
+To update later: `/plugin marketplace update`, then restart the session. If the commands do not show up, check your Claude Code version and restart the session.
 
 **Requirements:** Python 3 (tested with 3.12). Everything else is optional and never installed for you:
 
 | Optional | Unlocks |
 |---|---|
-| [AKOS](https://github.com/ipaud/AKOS) 1.21.0+ | the Kit's rules run inside AKOS: shared suppression, severity per profile, Review Summary, review history, rendered evidence attached to findings |
-| Node.js, and Playwright in your project (`npm i -D playwright`, then `npx playwright install chromium`) | Design Lab captures, render checks, visual regression, motion comparison |
+| [AKOS](https://github.com/ipaud/AKOS) 1.21.0+ | the Kit's rules run inside AKOS: shared suppression, severity per profile, Review Summary, review history, rendered evidence attached to findings. An older AKOS is skipped with a note and the Kit runs standalone |
+| Node.js, and Playwright in your project (`npm i -D playwright`, then `npx playwright install chromium`; a monorepo root or `--playwright-dir` works too) | Design Lab captures, render checks, visual regression, motion comparison |
 | Storybook | capturing components story by story (without it, capture them by CSS selector) |
 
 ## First run
@@ -38,7 +38,7 @@ In your project, inside Claude Code:
 /ipaud-design-kit:audit    # UI and UX audit, report only
 ```
 
-Skills answer in your language. None of them runs on its own: you call each one.
+None of the skills runs on its own: you call each one.
 
 ## Skills
 
@@ -86,11 +86,11 @@ python3 scripts/scan.py /path/to/project --format json --fail-on MEDIUM
 | `DK_GENERIC_COPY` | placeholder or stock interface copy |
 | `DK_IMPORTANT` | `!important` declaration |
 
-Each finding carries a level (A: the text match is the answer; B: a signal to confirm), severity, confidence, evidence and a recommendation. A gradient, a shadow, a large radius or transparency is never a finding by itself: the rules flag contrast, missing fallbacks and drifting scales, not taste.
+Each finding carries a level (A: the text match is the answer; B: a signal to confirm), severity, confidence, evidence and a recommendation. A gradient, a shadow, a large radius or transparency is never a finding by itself: the rules flag what breaks for people (a removed focus style, a missing fallback, motion that never stops) and scales that drift, not taste. Static rules read code; they never measure contrast. The Design Lab does that on the rendered page.
 
-To silence one finding, add `akos:allow DK_RULE_ID` on its line or up to four lines above.
+To silence one finding, add `akos:allow DK_RULE_ID` in a comment on its line or up to four lines above.
 
-**With AKOS:** found through `--akos-home`, `$AKOS_HOME` or `akos` on your `PATH`, the rules run inside AKOS. Without it, the standalone runner reports the same findings, without profiles or scores. Exit codes: 0 complete, 1 incomplete scan or usage error, 2 a blocking finding (or one at or above `--fail-on`).
+**With AKOS:** found through `--akos-home`, `$AKOS_HOME` or `akos` on your `PATH`, the rules run inside AKOS. Without it, the standalone runner reports the same findings, without profiles or scores. Exit codes: 0 complete, 1 incomplete scan or usage error, 2 a blocking finding (or one at or above `--fail-on`). With AKOS, `--evidence .ipaud/lab/evidence.json` (written by the Lab, below) makes AKOS attach what the rendered page showed to each finding, without changing its severity.
 
 ## Design Lab
 
@@ -100,13 +100,13 @@ A local page for your project's design evidence:
 python3 lab/server.py /path/to/project
 ```
 
-It binds to `127.0.0.1` only, makes no network calls, and writes its working files to `.ipaud/lab/`, which carries its own `.gitignore`. It changes project files only through an export you previewed and confirmed. Inside Claude Code, the `scan` skill can start it for you.
+It binds to `127.0.0.1` only, makes no network calls, and writes its working files to `.ipaud/lab/`. `.ipaud/` carries its own `.gitignore`, so nothing in it is committed. It changes project files only through an export you previewed and confirmed. Inside Claude Code, the `scan` skill can start it for you.
 
 | View | What you get |
 |---|---|
-| **Audit** | Scanner findings, filterable by severity, rule, confidence and path; **Attach rendered evidence** ties each one to what the render checks saw (*matched*, *reproduced*, *not reproduced*, *untested*) |
+| **Audit** | Scanner findings, filterable by severity, rule, confidence and path; **Attach rendered evidence** ties each one to the latest render checks (see below) and saves `.ipaud/lab/evidence.json` |
 | **History** | AKOS review history from `.akos/reviews/`, read-only, scores compared |
-| **Tokens** | Your CSS custom properties, editable in memory; export `tokens.css`, the tokens section of `DESIGN.md` or a Tailwind v3 theme; preview token edits on real pages before and after |
+| **Tokens** | Your global CSS custom properties (`:root`, `html`, theme selectors), editable in memory; export `tokens.css`, the tokens section of `DESIGN.md` or a Tailwind v3 theme; preview token edits on real pages before and after |
 | **Visual** | Screenshots of your running dev server across widths and light/dark themes, render checks, and visual regression against a baseline you approve |
 | **Motion** | Every animation and transition with its duration and curve, plus a rendered pass with reduced motion on, element by element |
 
@@ -116,7 +116,7 @@ Three spaces, each with its own baseline:
 
 - **Pages:** the routes you list.
 - **Storybook stories:** picked from your running Storybook, with optional theme globals, an args variant and focus and hover shots.
-- **Elements of pages:** a route and a CSS selector per line (`/ header nav`), for projects without Storybook. Only the element is shot and checked.
+- **Elements of pages:** a route and a CSS selector per line (`/ header nav`), up to 30, for projects without Storybook. The first element that matches is shot and checked on its own. Keyboard traps and Tab order need the whole page, so they run on page captures only.
 
 ### Render checks
 
@@ -137,6 +137,17 @@ Measured in the browser, on what is rendered:
 
 The Lab uses your project's own Playwright. It loads only `localhost`, `127.0.0.1` or `[::1]`, and blocks and counts every request to anywhere else. Use the host your dev server prints: Next.js, for one, blocks its dev resources for other origins.
 
+### Rendered evidence
+
+Each static finding of a rule with a render check gets one status. It never changes a severity or a score.
+
+| Status | Means |
+|---|---|
+| *matched* | the check failed, and a failing element's id or class appears in the finding's code (or a failing story renders its component): a name match, a strong lead, not proof |
+| *reproduced* | the check failed on the tested pages, but no failing element could be tied to this finding |
+| *not reproduced* | the check passed on every tested page and width; the finding may sit on a page or state that was not captured, so it is not a false positive by default |
+| *untested* | the rule has no render check, or no capture ran it |
+
 Design and security model: [docs/design-lab-architecture.md](docs/design-lab-architecture.md).
 
 ## What it never does
@@ -153,12 +164,12 @@ Optional third-party skills and tools that pair well with the Kit are listed in 
 
 ```sh
 python3 scripts/validate.py                          # structure, manifests, versions
-python3 -m unittest discover -s tests -v             # tests (browser tests skip without Playwright)
+python3 -m unittest discover -s tests -v             # tests (browser and AKOS tests skip without them)
 scripts/check.sh standalone                          # what CI runs without AKOS and Playwright
 AKOS_HOME=/path/to/AKOS IPAUD_TEST_PLAYWRIGHT_DIR=/path/with/node_modules/playwright scripts/check.sh full
 ```
 
-CI runs both jobs. `full` pins AKOS by commit and Playwright by lockfile, and fails if any test is skipped.
+`check.sh` also needs Node.js (it syntax-checks the Lab's browser script). CI runs both jobs. `full` pins AKOS by commit and Playwright by lockfile, and fails if any test is skipped.
 
 More: [CHANGELOG](CHANGELOG.md) · [ROADMAP](ROADMAP.md) · [AKOS integration contract](docs/integration-contract.md) · [rule migration notes](docs/detector-migration.md) · [design profiles contract](docs/profiles-contract.md) · [comparison with other design skills](docs/gap-matrix.md) · [risks](docs/risks.md) · [decisions](docs/adr/)
 

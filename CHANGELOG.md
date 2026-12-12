@@ -5,6 +5,10 @@ versions follow semver. 0.3.0 to 0.14.0 were built on one local branch before th
 
 ## [Unreleased]
 
+### Fixed
+
+- `scan.py` exited 2 on a usage error (a missing target, a bad `--fail-on` value), the code for a blocking finding, so a CI gate read a typo as a finding. Usage errors now exit 1, as documented and as AKOS does.
+
 ### Documentation
 
 - README rewritten for people new to the Kit, in English (`README.md`) and Spanish (`README.es.md`): install, first run, skills, rules, Design Lab views and render checks, what the Kit never does, development. Per-version detail stays in this changelog.

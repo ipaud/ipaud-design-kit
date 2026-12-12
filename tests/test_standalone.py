@@ -5,7 +5,7 @@ import shutil
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -127,6 +127,13 @@ class RunnerCase(unittest.TestCase):
         before = sorted(p.relative_to(self.project) for p in self.project.rglob("*"))
         self.assertEqual(cli([str(self.project), "--mode", "standalone", "--format", "json"]), 0)
         self.assertEqual(sorted(p.relative_to(self.project) for p in self.project.rglob("*")), before)
+
+    def test_usage_errors_exit_1_not_2(self):
+        # Exit 2 means a blocking finding: a CI gate must never read a typo as one (AKOS exits 1 too).
+        for argv in ([str(self.project / "missing")], [str(self.project), "--fail-on", "medium"]):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+                cli(argv)
+            self.assertEqual(caught.exception.code, 1, argv)
 
     def test_fail_on_turns_a_low_finding_into_exit_2(self):
         self.write("a.css", ".a { transition: all 1s; }\n")
