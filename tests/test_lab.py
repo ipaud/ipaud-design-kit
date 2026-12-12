@@ -375,6 +375,30 @@ class LabServer(unittest.TestCase):
         res, _ = self.request("GET", "/api/other/runs/x")
         self.assertEqual(res.status, 404)
 
+    def test_elements_endpoints(self):
+        from test_lab_visual import fake_node
+        res, data = self.request("GET", "/api/elements")
+        v = json.loads(data)
+        self.assertEqual((res.status, v["runs"], v["baseline"], v["job"]), (200, [], None, None))
+        res, _ = self.request("POST", "/api/elements/capture", {"base_url": "http://localhost:3000", "elements": [{"route": "/"}],
+                                                               "viewports": [390], "themes": ["light"]})
+        self.assertEqual(res.status, 400)
+        (self.project / "node_modules" / "playwright").mkdir(parents=True)
+        (self.project / "node_modules" / "playwright" / "package.json").write_text("{}")
+        self.lab.node = fake_node(Path(self._tmp.name))
+        items = [{"route": "/", "selector": "header nav"}]
+        res, data = self.request("POST", "/api/elements/capture", {"base_url": "http://localhost:3000", "elements": items,
+                                                                  "viewports": [390], "themes": ["light"]})
+        run = json.loads(data)
+        self.assertEqual((res.status, run["status"]), (200, "ok"))
+        res, data = self.request("GET", "/api/elements")
+        self.assertEqual(json.loads(data)["job"]["elements"], items)
+        res, data = self.request("GET", f"/api/elements/runs/{run['id']}")
+        self.assertEqual(res.status, 200)
+        res, data = self.request("POST", "/api/elements/approve", {"run_id": run["id"], "confirm": True})
+        self.assertEqual(json.loads(data)["run_id"], run["id"])
+        self.assertIsNone(json.loads(self.request("GET", "/api/visual")[1])["baseline"])  # pages keep theirs
+
     def test_odd_review_json_shows_as_corrupt(self):
         bad = self.project / ".akos" / "reviews" / "20261203T100000Z-ux-cc33"
         bad.mkdir()

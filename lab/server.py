@@ -39,6 +39,7 @@ import motion  # noqa: E402
 import tokens as tk  # noqa: E402
 import visual  # noqa: E402
 import components  # noqa: E402
+import elements  # noqa: E402
 from standalone import parse_registry  # noqa: E402
 
 STATIC = {"/app.js": ("app.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
@@ -52,7 +53,7 @@ HEADERS = {
 MAX_BODY = 4 * 1024 * 1024
 MAX_REPORT = 1024 * 1024
 SCAN_TIMEOUT = 600
-SPACE_OF = {"visual": "", "components": "components"}  # URL segment -> capture space
+SPACE_OF = {"visual": "", "components": "components", "elements": "elements"}  # URL segment -> capture space
 REVIEW_FILES = ("report.md", "report.json", "metadata.json")
 STAGING = ".tmp-review-"
 
@@ -141,6 +142,8 @@ class Lab:
         extra = components.saved_form(job) if space == components.SPACE else {}
         if job and "storybook" in job:  # only the re-checked options leave the server
             job = {**job, "storybook": {"globals": extra.get("globals"), "states": extra.get("states", [])}}
+        if job and space == elements.SPACE:
+            job = {**job, "elements": elements.saved(job)}
         return {**visual.status(self.project, self.playwright_dir, self.node),
                 "job": job, "runs": visual.list_runs(self.project, space),
                 "baseline": visual.baseline(self.project, space), **extra}
@@ -162,6 +165,9 @@ class Lab:
 
     def capture_stories(self, body: dict) -> dict:
         return self._exclusive(components.capture, self.project, body, self.playwright_dir, self.node)
+
+    def capture_elements(self, body: dict) -> dict:
+        return self._exclusive(elements.capture, self.project, body, self.playwright_dir, self.node)
 
     def motion_render(self, body: dict) -> dict:
         return self._exclusive(motion.render, self.project, body, self.playwright_dir, self.node)
@@ -279,15 +285,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, review) if review else self._json(404, {"error": "no such review"})
             if path == "/api/tokens":
                 return self._json(200, tk.extract(self.lab.project))
-            # /api/visual/... is the pages space, /api/components/... the Storybook one.
-            m = re.fullmatch(r"/api/(visual|components)", path)
+            # /api/visual/... is the pages space, /api/components/... the Storybook one,
+            # /api/elements/... elements of pages.
+            m = re.fullmatch(r"/api/(visual|components|elements)", path)
             if m:
                 return self._json(200, self.lab.visual(SPACE_OF[m.group(1)]))
-            m = re.fullmatch(r"/api/(visual|components)/runs/([A-Za-z0-9-]{1,40})", path)
+            m = re.fullmatch(r"/api/(visual|components|elements)/runs/([A-Za-z0-9-]{1,40})", path)
             if m:
                 run = visual.read_run(self.lab.project, m.group(2), SPACE_OF[m.group(1)])
                 return self._json(200, run) if run else self._json(404, {"error": "no such run"})
-            m = re.fullmatch(r"/api/(visual|components)/image/([A-Za-z0-9-]{1,40})/(shots|diff)/([A-Za-z0-9_.-]{1,120})", path)
+            m = re.fullmatch(r"/api/(visual|components|elements)/image/([A-Za-z0-9-]{1,40})/(shots|diff)/([A-Za-z0-9_.-]{1,120})", path)
             if m:
                 return self._png(visual.image_path(self.lab.project, *m.group(2, 3, 4), SPACE_OF[m.group(1)]))
             if path == "/api/motion":
@@ -344,7 +351,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.lab.fetches.release()
             if self.path == "/api/components/capture":
                 return self._json(200, self.lab.capture_stories(body))
-            m = re.fullmatch(r"/api/(visual|components)/approve", self.path)
+            if self.path == "/api/elements/capture":
+                return self._json(200, self.lab.capture_elements(body))
+            m = re.fullmatch(r"/api/(visual|components|elements)/approve", self.path)
             if m:
                 if body.get("confirm") is not True:
                     raise visual.CaptureError("confirm must be true")

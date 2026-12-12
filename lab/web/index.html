@@ -172,10 +172,16 @@
           <legend>What to capture</legend>
           <label class="inline"><input type="radio" name="space" value="visual" checked> Pages</label>
           <label class="inline"><input type="radio" name="space" value="components"> Storybook stories</label>
+          <label class="inline"><input type="radio" name="space" value="elements"> Elements of pages</label>
         </fieldset>
         <div id="pages-fields">
           <label>Dev server <input id="cap-base" type="url" value="http://localhost:3000"></label>
           <label>Routes, one per line <textarea id="cap-routes" rows="3">/</textarea></label>
+        </div>
+        <div id="elements-fields" hidden>
+          <label>Dev server <input id="el-base" type="url" value="http://localhost:3000"></label>
+          <label>Elements, one per line: a route, a space, a CSS selector <textarea id="el-list" rows="3" spellcheck="false" placeholder="/ header nav&#10;/pricing .plan-card" aria-describedby="el-help"></textarea></label>
+          <p class="fineprint" id="el-help">For projects without Storybook. The first match is shot on its own and only it is checked; its controls are focused and hovered in turn. Tab order and keyboard traps need the whole page: capture the page for those.</p>
         </div>
         <div id="stories-fields" hidden>
           <label>Storybook <input id="sb-base" type="url" value="http://localhost:6006"></label>

@@ -42,8 +42,9 @@ def lab_dir(project: Path) -> Path:
 
 
 # Separate runs, baseline and last job per space: "" for pages (the Visual tab),
-# "components" for Storybook stories, so approving one never replaces the other.
-SPACES = ("", "components")
+# "components" for Storybook stories, "elements" for elements of pages, so approving
+# one never replaces another.
+SPACES = ("", "components", "elements")
 
 
 def space_dir(project: Path, space: str = "") -> Path:
@@ -148,6 +149,8 @@ def saved_job(project: Path, space: str = "") -> dict | None:
         job = validate_job(raw)
         if space and isinstance(raw.get("storybook"), dict):
             job["storybook"] = raw["storybook"]  # story options, re-checked by components.saved_form
+        if space == "elements" and "elements" in raw:
+            job["elements"] = raw["elements"]  # re-checked by elements.saved
         return job
     except (OSError, ValueError, RecursionError):
         return None
@@ -282,11 +285,15 @@ def image_path(project: Path, source: str, kind: str, name: str, space: str = ""
 
 
 def capture(project: Path, body: dict, playwright_dir: str | None, node: str | None,
-            space: str = "", storybook: dict | None = None, run_meta: dict | None = None) -> dict:
-    """storybook: story options (theme global, states) when capturing Storybook stories."""
+            space: str = "", storybook: dict | None = None, run_meta: dict | None = None,
+            elements: list[dict] | None = None) -> dict:
+    """storybook: story options (theme global, states) when capturing Storybook stories;
+    elements: [{route, selector}] when capturing elements of pages (elements.parse)."""
     job = validate_job(body)
     if storybook is not None:
         job["storybook"] = storybook
+    if elements is not None:
+        job["elements"] = elements
     st = require_playwright(project, playwright_dir, node)
     root = _ensure_space(project, space)
     runs = root / "runs"
