@@ -40,8 +40,16 @@ def markdown(result: dict) -> str:
     return "\n".join(out) + "\n"
 
 
+class UsageParser(argparse.ArgumentParser):
+    """argparse exits 2 on a usage error; here 2 means a blocking finding, so usage errors exit 1 (as AKOS)."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(1, f"{self.prog}: error: {message}\n")
+
+
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = UsageParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("target", type=Path)
     ap.add_argument("--mode", choices=["auto", "akos", "standalone"], default="auto")
     ap.add_argument("--akos-home", help="AKOS checkout to use (default: $AKOS_HOME, then `akos` on PATH)")

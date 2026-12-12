@@ -19,14 +19,14 @@ Dentro de Claude Code:
 
 O desde un clon local: `claude --plugin-dir /ruta/absoluta/a/ipaud-design-kit`.
 
-Para actualizar más adelante: `/plugin marketplace update` y reinicia la sesión.
+Para actualizar más adelante: `/plugin marketplace update` y reinicia la sesión. Si los comandos no aparecen, comprueba la versión de Claude Code y reinicia la sesión.
 
 **Requisitos:** Python 3 (probado con 3.12). Todo lo demás es opcional y nunca se instala por ti:
 
 | Opcional | Qué permite |
 |---|---|
-| [AKOS](https://github.com/ipaud/AKOS) 1.21.0 o posterior | las reglas del Kit se ejecutan dentro de AKOS: supresión común, severidad por perfil, Review Summary, historial de revisiones y evidencia renderizada adjunta a los hallazgos |
-| Node.js, y Playwright en tu proyecto (`npm i -D playwright` y luego `npx playwright install chromium`) | capturas del Design Lab, render checks, regresión visual y comparación de movimiento |
+| [AKOS](https://github.com/ipaud/AKOS) 1.21.0 o posterior | las reglas del Kit se ejecutan dentro de AKOS: supresión común, severidad por perfil, Review Summary, historial de revisiones y evidencia renderizada adjunta a los hallazgos. Con un AKOS anterior, el Kit lo avisa y funciona en modo autónomo |
+| Node.js, y Playwright en tu proyecto (`npm i -D playwright` y luego `npx playwright install chromium`; también vale en la raíz de un monorepo o con `--playwright-dir`) | capturas del Design Lab, render checks, regresión visual y comparación de movimiento |
 | Storybook | capturar componentes historia a historia (sin él, se capturan por selector CSS) |
 
 ## Primer uso
@@ -38,7 +38,7 @@ En tu proyecto, dentro de Claude Code:
 /ipaud-design-kit:audit    # auditoría de UI y UX, solo informe
 ```
 
-Las skills responden en tu idioma. Ninguna se ejecuta sola: cada una la llamas tú.
+Ninguna skill se ejecuta sola: cada una la llamas tú.
 
 ## Skills
 
@@ -86,11 +86,11 @@ python3 scripts/scan.py /ruta/al/proyecto --format json --fail-on MEDIUM
 | `DK_GENERIC_COPY` | textos de relleno o genéricos en la interfaz |
 | `DK_IMPORTANT` | declaración `!important` |
 
-Cada hallazgo lleva nivel (A: la coincidencia de texto es la respuesta; B: una señal que hay que confirmar), severidad, confianza, evidencia y una recomendación. Un degradado, una sombra, un radio grande o una transparencia nunca son un hallazgo por sí solos: las reglas señalan contraste, alternativas que faltan y escalas que se dispersan, no gustos.
+Cada hallazgo lleva nivel (A: la coincidencia de texto es la respuesta; B: una señal que hay que confirmar), severidad, confianza, evidencia y una recomendación. Un degradado, una sombra, un radio grande o una transparencia nunca son un hallazgo por sí solos: las reglas señalan lo que falla a las personas (un estilo de foco eliminado, una alternativa que falta, un movimiento que nunca para) y las escalas que se dispersan, no gustos. Las reglas estáticas leen código; nunca miden el contraste. Eso lo hace el Design Lab sobre la página renderizada.
 
-Para silenciar un hallazgo, añade `akos:allow DK_ID_DE_REGLA` en su línea o hasta cuatro líneas antes.
+Para silenciar un hallazgo, añade `akos:allow DK_ID_DE_REGLA` en un comentario, en su línea o hasta cuatro líneas antes.
 
-**Con AKOS:** si lo encuentra con `--akos-home`, `$AKOS_HOME` o `akos` en tu `PATH`, las reglas se ejecutan dentro de AKOS. Sin él, el ejecutor autónomo da los mismos hallazgos, sin perfiles ni puntuaciones. Códigos de salida: 0 completo, 1 escaneo incompleto o error de uso, 2 un hallazgo que bloquea (o uno igual o superior a `--fail-on`).
+**Con AKOS:** si lo encuentra con `--akos-home`, `$AKOS_HOME` o `akos` en tu `PATH`, las reglas se ejecutan dentro de AKOS. Sin él, el ejecutor autónomo da los mismos hallazgos, sin perfiles ni puntuaciones. Códigos de salida: 0 completo, 1 escaneo incompleto o error de uso, 2 un hallazgo que bloquea (o uno igual o superior a `--fail-on`). Con AKOS, `--evidence .ipaud/lab/evidence.json` (lo escribe el Lab, más abajo) hace que AKOS adjunte a cada hallazgo lo que mostró la página renderizada, sin cambiar su severidad.
 
 ## Design Lab
 
@@ -100,13 +100,13 @@ Una página local con las evidencias de diseño de tu proyecto:
 python3 lab/server.py /ruta/al/proyecto
 ```
 
-Solo escucha en `127.0.0.1`, no hace llamadas de red y guarda sus ficheros de trabajo en `.ipaud/lab/`, que lleva su propio `.gitignore`. Solo cambia ficheros del proyecto mediante una exportación que hayas previsualizado y confirmado. Dentro de Claude Code, la skill `scan` puede arrancarlo por ti.
+Solo escucha en `127.0.0.1`, no hace llamadas de red y guarda sus ficheros de trabajo en `.ipaud/lab/`. `.ipaud/` lleva su propio `.gitignore`, así que nada de lo que contiene se sube a git. Solo cambia ficheros del proyecto mediante una exportación que hayas previsualizado y confirmado. Dentro de Claude Code, la skill `scan` puede arrancarlo por ti.
 
 | Vista | Qué ofrece |
 |---|---|
-| **Audit** | Hallazgos del escáner, filtrables por severidad, regla, confianza y ruta; **Attach rendered evidence** cruza cada uno con lo que vieron los render checks (*matched*, *reproduced*, *not reproduced*, *untested*) |
+| **Audit** | Hallazgos del escáner, filtrables por severidad, regla, confianza y ruta; **Attach rendered evidence** cruza cada uno con los últimos render checks (ver más abajo) y guarda `.ipaud/lab/evidence.json` |
 | **History** | Historial de revisiones de AKOS en `.akos/reviews/`, solo lectura, con puntuaciones comparadas |
-| **Tokens** | Tus custom properties de CSS, editables en memoria; exporta `tokens.css`, la sección de tokens de `DESIGN.md` o un tema de Tailwind v3; compara las ediciones de tokens en páginas reales, antes y después |
+| **Tokens** | Tus custom properties globales de CSS (`:root`, `html`, selectores de tema), editables en memoria; exporta `tokens.css`, la sección de tokens de `DESIGN.md` o un tema de Tailwind v3; compara las ediciones de tokens en páginas reales, antes y después |
 | **Visual** | Capturas de tu servidor de desarrollo en varios anchos y en tema claro u oscuro, render checks y regresión visual contra una línea base que tú apruebas |
 | **Motion** | Todas las animaciones y transiciones con su duración y su curva, y una pasada renderizada con movimiento reducido, elemento a elemento |
 
@@ -115,8 +115,8 @@ Solo escucha en `127.0.0.1`, no hace llamadas de red y guarda sus ficheros de tr
 Tres espacios, cada uno con su propia línea base:
 
 - **Páginas:** las rutas que indiques.
-- **Historias de Storybook:** elegidas de tu Storybook en marcha, con *globals* de tema, una variante con *args* y capturas de foco y hover opcionales.
-- **Elementos de páginas:** una ruta y un selector CSS por línea (`/ header nav`), para proyectos sin Storybook. Solo se captura y comprueba ese elemento.
+- **Historias de Storybook:** elegidas de tu Storybook en marcha; opcionalmente, con un *global* de tema, una variante con *args* y capturas de foco y hover.
+- **Elementos de páginas:** una ruta y un selector CSS por línea (`/ header nav`), hasta 30, para proyectos sin Storybook. Se captura y comprueba por separado el primer elemento que encaja. Las trampas de teclado y el orden de Tab necesitan la página entera, así que solo se comprueban al capturar páginas.
 
 ### Render checks
 
@@ -137,6 +137,17 @@ Se miden en el navegador, sobre lo renderizado:
 
 El Lab usa el Playwright de tu proyecto. Solo carga `localhost`, `127.0.0.1` o `[::1]`, y bloquea y cuenta cualquier petición a otro sitio. Usa el host que imprime tu servidor de desarrollo: Next.js, por ejemplo, bloquea sus recursos de desarrollo para otros orígenes.
 
+### Evidencia renderizada
+
+Cada hallazgo estático de una regla con render check recibe un estado. Nunca cambia una severidad ni una puntuación.
+
+| Estado | Significa |
+|---|---|
+| *matched* | el check falló y el id o la clase de un elemento que falla aparece en el código del hallazgo (o una historia que falla renderiza su componente): una coincidencia de nombre, una pista fuerte, no una prueba |
+| *reproduced* | el check falló en las páginas probadas, pero ningún elemento que falla se pudo atar a este hallazgo |
+| *not reproduced* | el check pasó en todas las páginas y anchos probados; el hallazgo puede estar en una página o un estado que no se capturó, así que no es un falso positivo por defecto |
+| *untested* | la regla no tiene render check, o ninguna captura lo ejecutó |
+
 Diseño y modelo de seguridad: [docs/design-lab-architecture.md](docs/design-lab-architecture.md).
 
 ## Lo que nunca hace
@@ -153,12 +164,12 @@ En [references/integrations.md](references/integrations.md) hay skills y herrami
 
 ```sh
 python3 scripts/validate.py                          # estructura, manifiestos, versiones
-python3 -m unittest discover -s tests -v             # pruebas (las de navegador se saltan sin Playwright)
+python3 -m unittest discover -s tests -v             # pruebas (las de navegador y de AKOS se saltan si faltan)
 scripts/check.sh standalone                          # lo que ejecuta la CI sin AKOS ni Playwright
 AKOS_HOME=/ruta/a/AKOS IPAUD_TEST_PLAYWRIGHT_DIR=/ruta/con/node_modules/playwright scripts/check.sh full
 ```
 
-La CI ejecuta los dos jobs. `full` fija AKOS por commit y Playwright por lockfile, y falla si se salta alguna prueba.
+`check.sh` también necesita Node.js (comprueba la sintaxis del script de navegador del Lab). La CI ejecuta los dos jobs. `full` fija AKOS por commit y Playwright por lockfile, y falla si se salta alguna prueba.
 
 Más: [CHANGELOG](CHANGELOG.md) · [ROADMAP](ROADMAP.md) · [contrato de integración con AKOS](docs/integration-contract.md) · [notas de migración de reglas](docs/detector-migration.md) · [contrato de perfiles de diseño](docs/profiles-contract.md) · [comparación con otras skills de diseño](docs/gap-matrix.md) · [riesgos](docs/risks.md) · [decisiones](docs/adr/)
 
