@@ -3,6 +3,12 @@
 All notable changes to the IPAUD Design Kit. Format follows [Keep a Changelog](https://keepachangelog.com/);
 versions follow semver. 0.3.0 to 0.14.0 were built on one local branch before the first publication.
 
+## [Unreleased]
+
+### Documentation
+
+- README rewritten for people new to the Kit, in English (`README.md`) and Spanish (`README.es.md`): install, first run, skills, rules, Design Lab views and render checks, what the Kit never does, development. Per-version detail stays in this changelog.
+
 ## [0.23.0] — 2026-12-12
 
 ### Added
