@@ -39,7 +39,7 @@ design-lab/
 
 1. Audit Viewer (reads existing JSON; no new capability, proves the shell). **Built in 0.5.**
 2. Token model + CSS variables exporter + DESIGN.md exporter. **Built in 0.5.**
-3. Playwright capture → Visual Regression and Component Lab. **Capture, render checks and Visual Regression built in 0.6; Component Lab in 0.12, through the project's own Storybook** (it needs a way to mount the project's components in isolation, which is framework-specific).
+3. Playwright capture → Visual Regression and Component Lab. **Capture, render checks and Visual Regression built in 0.6; Component Lab in 0.12, through the project's own Storybook, and for projects without one in 0.23 (elements of pages)** (it needs a way to mount the project's components in isolation, which is framework-specific).
 4. Style Comparator and Motion Lab. **Built in 0.7** (the comparator renders routes, not isolated components, until Component Lab exists).
 
 Playwright is installed only by the user (`npx playwright install` with approval); the Lab detects it and degrades to "visual verification pending" without it.
@@ -224,6 +224,28 @@ The file (`schema: ipaud-lab-evidence/1`) carries the run and motion comparison 
 
 Not built: tying elements to findings by source maps (the match is by name).
 
+## What 0.23 built: elements of pages (projects without Storybook)
+
+```
+lab/
+  elements.py   route + CSS selector pairs -> an element capture in its own space
+```
+
+A project without Storybook still has its components on its pages. The Visual tab's third choice, **Elements of pages**, takes up to 30 lines of `route selector` (`/ header nav`, `/pricing .plan-card`): the route ends at the first space, the rest is a CSS selector. Each element is captured on its own page load, with the same viewports, themes and baseline handling as pages, in `.ipaud/lab/elements/` (separate from the pages' and the stories' baselines).
+
+| Step | What happens |
+|---|---|
+| Find | the first element `document.querySelector` returns, waiting up to 5 s for one rendered after the load event (fetched data, Suspense, hydration). No match is a shot error (`no element matches .x on /`); an invalid selector is a shot error with the browser's message; more matches are noted on the shot (`2 elements match; the first is captured`) |
+| Shoot | the element's own box, not the page, clipped (and marked) past 8,000 px like a page; a first match with no size (hidden, empty) is a shot error |
+| Checks | the same render checks, reading only the element and what is inside it: tiny-text, target-size, text-spacing, text-contrast, the design checks and reduced-motion. Text over something painted outside the element (a hero image behind a card) is still left unjudged. `overflow` fails when an element inside goes past the viewport edge; the page's own width does not count. `target-size` judges spacing against the controls inside the element only, so a small button touching one outside it can pass here and fail on the page |
+| Focus | each visible control inside the element (the element itself too, when it is one; up to 50) is focused in turn after one Tab, so `:focus-visible` styles apply as with the keyboard, and measured as the Tab walk measures: `focus-visible`, `focus-contrast`, `state-contrast` (focus) and `focus-obscured` |
+| Hover | every visible control inside the element, as on pages (up to 20) |
+| Not run | `keyboard-trap` and the Tab order: they need the whole page, so capture the page for those |
+
+The selector is checked in Python (1-200 printable characters) and only ever reaches `document.querySelector` and Playwright's `css=` engine; routes are checked like page routes. Element runs do not feed the rendered evidence file yet: a selector names no source file to tie a finding to.
+
+Also in 0.23, for every capture: lazy images are loaded and decoded before the shot (at most 3 s). Chromium only loads a lazy image near the viewport, often after a full-page or element shot is taken, so two captures of an unchanged page could differ.
+
 ## What 0.21 built: keyboard traps
 
 `keyboard-trap` (WCAG 2.1.2, level A) rides on the `focus-visible` Tab walk (widest viewport, first theme, pages and stories). In headless Chromium, Tab past the last focusable element puts focus on `<body>`; the walk ends there. Focus is followed to the element that really holds it, through open shadow roots and same-origin frames (`document.activeElement` stays on the host or the `<iframe>` while focus moves inside); those inner stops count as Tab steps but are not read by the other focus checks (the `focus-visible` detail counts them), and a cross-origin frame is opaque: neither recorded nor read. Each element reached is recorded in a `WeakMap` kept on `window` under `Symbol.for("ipaud.tabWalk")` for the walk only, so meeting one again before `<body>` means focus is looping. The Lab then presses Escape and up to loop-size + 2 more Tabs: reaching `<body>`, an element never seen, or one seen before the loop means the loop lets go (a modal dialog keeping focus on purpose); otherwise the row fails with the first repeated element and the loop size.
@@ -326,7 +348,7 @@ Mounting components needs the project's own build, providers and fixtures, which
 
 Themes use `prefers-color-scheme` emulation (0.14 adds an optional Storybook toolbar global); rendered evidence reads story runs since 0.13. Verified against a simulated Storybook preview (its index and body classes) in the tests, not yet against a real project's Storybook.
 
-Not built: a harness for projects without Storybook, story args or toolbar globals, interaction states (hover, open), component runs in the evidence file.
+Not built here: a harness for projects without Storybook (0.23 added elements of pages), story args or toolbar globals (0.14), interaction states (hover, open), component runs in the evidence file.
 
 ## What 0.10 built: AKOS reads the evidence
 

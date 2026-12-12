@@ -63,7 +63,9 @@ const target = (route) => {
 // --- in-page checks (run inside the browser) --------------------------------
 
 // Functions passed to page.evaluate are serialized: each carries its own helpers.
-function pageChecks({ tinyPx, sample, maxTargets }) {
+function pageChecks({ tinyPx, sample, maxTargets, scope }) {
+  const root = scope ? document.querySelector(scope) : document.body;
+  const nodes = scope ? [root, ...root.querySelectorAll("*")] : [...root.querySelectorAll("*")];
   const tgt = (el) => ({ tag: el.tagName.toLowerCase(), id: el.id.slice(0, 100),
     classes: [...el.classList].slice(0, 12).map((c) => c.slice(0, 100)) });
   const sel = (el) => {
@@ -83,7 +85,7 @@ function pageChecks({ tinyPx, sample, maxTargets }) {
   const tiny = [];
   const wideT = [];
   const tinyT = [];
-  for (const el of document.body.querySelectorAll("*")) {
+  for (const el of nodes) {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     if (r.right > width + 1 && !scrolls(el)) {
@@ -113,7 +115,7 @@ function pageChecks({ tinyPx, sample, maxTargets }) {
 // browser draws (checkbox, radio with appearance: auto). A control's <label>s add to its target.
 const TARGET_PX = 24;
 const MAX_POINTER_TARGETS = 500;
-function targetSize({ selector, px, sample, maxTargets, limit }) {
+function targetSize({ selector, px, sample, maxTargets, limit, scope }) {
   const name = (el) => {
     const named = `${el.id ? `#${el.id.slice(0, 100)}` : ""}${[...el.classList].slice(0, 2).map((c) => `.${c.slice(0, 100)}`).join("")}`;
     const words = !named && (el.getAttribute("aria-label") || el.innerText || el.value || "").trim().replace(/\s+/g, " ").slice(0, 30);
@@ -139,7 +141,8 @@ function targetSize({ selector, px, sample, maxTargets, limit }) {
     prosy.set(block, prose > 3);
     return prose > 3;
   };
-  const seen = [...document.querySelectorAll(selector)];
+  const root = scope ? document.querySelector(scope) : document;
+  const seen = [...(scope && root.matches(selector) ? [root] : []), ...root.querySelectorAll(selector)];
   const list = [];
   let exempt = 0;
   for (const el of seen.slice(0, limit)) {
@@ -189,7 +192,9 @@ function targetSize({ selector, px, sample, maxTargets, limit }) {
 const SPACING_CSS = "* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important;" +
   " transition: none !important; }" +
   " p { margin-bottom: 2em !important; }";
-async function textSpacing({ css, sample, maxTargets, maxElements }) {
+async function textSpacing({ css, sample, maxTargets, maxElements, scope }) {
+  const root = scope ? document.querySelector(scope) : document.body;
+  const nodes = scope ? [root, ...root.querySelectorAll("*")] : [...root.querySelectorAll("*")];
   const frame = () => new Promise((r) => { requestAnimationFrame(() => r()); setTimeout(r, 500); });
   const name = (el) => {
     const named = `${el.id ? `#${el.id.slice(0, 100)}` : ""}${[...el.classList].slice(0, 2).map((c) => `.${c.slice(0, 100)}`).join("")}`;
@@ -202,7 +207,7 @@ async function textSpacing({ css, sample, maxTargets, maxElements }) {
   const hides = (v) => v === "hidden" || v === "clip";
   const boxes = [];
   let read = 0;
-  for (const el of document.body.querySelectorAll("*")) {
+  for (const el of nodes) {
     if (read++ >= maxElements) break;
     const s = getComputedStyle(el);
     if (!hides(s.overflowX) && !hides(s.overflowY) && s.webkitLineClamp === "none") continue;
@@ -239,7 +244,9 @@ async function textSpacing({ css, sample, maxTargets, maxElements }) {
 
 // Rendered counterparts of the design rules: transition-all, gradient text
 // contrast, contrast through translucent panels, radius and shadow scales.
-function designChecks({ sample, maxTargets, maxElements, threshold, pillPx, maxPanels, maxGlassText, budgetMs }) {
+function designChecks({ sample, maxTargets, maxElements, threshold, pillPx, maxPanels, maxGlassText, budgetMs, scope }) {
+  const root = scope ? document.querySelector(scope) : document.body;
+  const nodes = scope ? [root, ...root.querySelectorAll("*")] : [...root.querySelectorAll("*")];
   const started = performance.now();
   const tgt = (el) => ({ tag: el.tagName.toLowerCase(), id: el.id.slice(0, 100),
     classes: [...el.classList].slice(0, 12).map((c) => c.slice(0, 100)) });
@@ -287,7 +294,7 @@ function designChecks({ sample, maxTargets, maxElements, threshold, pillPx, maxP
   const hasText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
   const fmt = (n) => `${(Math.floor(n * 10 + 1e-9) / 10).toFixed(1)}:1`;  // floored: 2.99 never reads as 3.0
 
-  const els = [...document.body.querySelectorAll("*")].slice(0, maxElements).filter((el) => {
+  const els = nodes.slice(0, maxElements).filter((el) => {
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
   });
@@ -374,15 +381,16 @@ function designChecks({ sample, maxTargets, maxElements, threshold, pillPx, maxP
 }
 
 // Count translucent panels whose look changes when reduced transparency is requested.
-async function reducedTransparency(page, panels) {
+async function reducedTransparency(page, panels, scope) {
   if (!panels.length) return null;
-  const read = () => page.evaluate((idx) => {
-    const els = [...document.body.querySelectorAll("*")].filter((el) => {
+  const read = () => page.evaluate(({ idx, scope }) => {
+    const root = scope ? document.querySelector(scope) : document.body;
+    const els = (scope ? [root, ...root.querySelectorAll("*")] : [...root.querySelectorAll("*")]).filter((el) => {
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
     });
     return idx.map((i) => els[i] ? [getComputedStyle(els[i]).backdropFilter, getComputedStyle(els[i]).backgroundColor].join("|") : "");
-  }, panels);
+  }, { idx: panels, scope });
   let cdp = null;
   try {
     const before = await read();
@@ -605,7 +613,7 @@ const INDICATOR_RATIO = 3;
 // Gradient-filled text is left to gradient-text; text over an image or gradient, faded by
 // opacity or on a disabled control is not judged. Failures are grouped by element and ratio.
 const TEXT_BUDGET_MS = 5000;
-function textContrast(measure, { sample, maxTargets, maxElements, budgetMs }) {
+function textContrast(measure, { sample, maxTargets, maxElements, budgetMs, scope }) {
   const start = performance.now();
   const groups = new Map();
   const targets = [];
@@ -627,7 +635,8 @@ function textContrast(measure, { sample, maxTargets, maxElements, budgetMs }) {
   }
   const overPainted = (el, b) => painters.some(({ p, b: o }) => !p.contains(el) && !el.contains(p) &&
     o.l < b.r && b.l < o.r && o.t < b.b && b.t < o.b);
-  for (const el of document.body.querySelectorAll("*")) {
+  const root = scope ? document.querySelector(scope) : document.body;
+  for (const el of scope ? [root, ...root.querySelectorAll("*")] : root.querySelectorAll("*")) {
     if (/^(script|style|noscript|template|option|title)$/i.test(el.tagName)) continue;
     if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
     if (read++ >= maxElements) { cut = `first ${maxElements} text elements`; break; }
@@ -760,13 +769,81 @@ async function escapesLoop(page, start, size) {
   return false;
 }
 
+const focusTally = () => ({ visited: 0, missing: [], targets: [], text: tally(),
+  contrast: { measured: 0, unmeasured: 0, items: [], targets: [], count: 0 },
+  hidden: { measured: 0, partly: 0, offscreen: 0, unmeasured: 0, count: 0, items: [], targets: [] } });
+const focusResult = (f) => ({ visited: f.visited, items: [...new Set(f.missing)].slice(0, SAMPLE), count: f.missing.length,
+  targets: f.targets.slice(0, MAX_TARGETS), contrast: f.contrast, text: f.text, hidden: f.hidden });
+
+// Reads the focused element into f: a visible change on focus, the indicator's and the text's
+// contrast, and whether other content hides it. False when nothing is focused.
+async function readFocus(page, f) {
+  const r = await page.evaluate(() => {
+    const el = document.activeElement;
+    if (!el || el === document.body) return null;
+    const sig = () => {
+      const s = getComputedStyle(el);
+      return [s.outlineStyle, s.outlineWidth, s.outlineColor, s.boxShadow, s.borderColor, s.backgroundColor,
+        s.color, s.textDecorationLine].join("|");
+    };
+    const ring = () => { const s = getComputedStyle(el); return [[s.outlineStyle, s.outlineWidth, s.outlineColor, s.outlineOffset].join("|"), s.boxShadow]; };
+    const focused = sig();
+    const [outlineOn, shadowOn] = ring();
+    el.blur();
+    const blurred = sig();
+    const [outlineOff, shadowOff] = ring();
+    el.focus({ preventScroll: true });
+    const id = el.id ? `#${el.id}` : "";
+    const cls = [...el.classList].slice(0, 2).map((c) => `.${c}`).join("");
+    return { selector: `${el.tagName.toLowerCase()}${id}${cls}`, visible: focused !== blurred,
+      outlineChanged: outlineOn !== outlineOff, shadowChanged: shadowOn !== shadowOff,
+      target: { tag: el.tagName.toLowerCase(), id: el.id.slice(0, 100), classes: [...el.classList].slice(0, 12).map((c) => c.slice(0, 100)) } };
+  });
+  if (!r) return false;
+  f.visited++;
+  const handle = await page.evaluateHandle(() => document.activeElement);
+  await handle.evaluate(settled, SETTLE_MS).catch(() => {});  // focus styles that transition
+  const m = await handle.evaluate(stateContrast, { indicator: r.visible && { outline: r.outlineChanged, shadow: r.shadowChanged } })
+    .then((v) => v, () => null).finally(() => handle.dispose());
+  if (m) tallyText(f.text, m, "focused");
+  await page.evaluate(scrollSettled).catch(() => {});  // smooth scrolling moves the element after Tab
+  const active = await page.evaluateHandle(() => document.activeElement);
+  const o = await active.evaluate(focusObscured).then((v) => v, () => null).finally(() => active.dispose());
+  if (!o || o.state === "unmeasured") {
+    f.hidden.unmeasured++;
+  } else if (o.state === "offscreen") {
+    f.hidden.offscreen++;  // a closed drawer or a moved-away link: a focus-visibility question, not 2.4.11
+  } else {
+    f.hidden.measured++;
+    if (o.state === "partly") f.hidden.partly++;
+    if (o.state === "hidden") {
+      f.hidden.count++;
+      if (f.hidden.items.length < SAMPLE) f.hidden.items.push(`${r.selector} hidden by ${o.by}`);
+      if (f.hidden.targets.length < MAX_TARGETS) f.hidden.targets.push(r.target);
+    }
+  }
+  if (!r.visible) {
+    f.missing.push(r.selector);
+    f.targets.push(r.target);
+    return true;
+  }
+  if (!m) {
+    f.contrast.unmeasured++;
+  } else if (m.indicator.ratio === undefined) {
+    f.contrast.unmeasured++;
+  } else {
+    f.contrast.measured++;
+    if (m.indicator.ratio < INDICATOR_RATIO) {
+      f.contrast.count++;
+      if (f.contrast.items.length < SAMPLE) f.contrast.items.push(`${m.label} ${m.indicator.kind} ${fmt(m.indicator.ratio)}`);
+      if (f.contrast.targets.length < MAX_TARGETS) f.contrast.targets.push(m.target);
+    }
+  }
+  return true;
+}
+
 async function focusCheck(page) {
-  const missing = [];
-  const targets = [];
-  const contrast = { measured: 0, unmeasured: 0, items: [], targets: [], count: 0 };
-  const text = tally();
-  const hidden = { measured: 0, partly: 0, offscreen: 0, unmeasured: 0, count: 0, items: [], targets: [] };
-  let visited = 0;
+  const f = focusTally();
   const walk = { ended: false, loop: null, steps: 0, nested: 0 };
   await page.evaluate((key) => { window[Symbol.for(key)] = new WeakMap(); }, WALK_KEY);
   for (let i = 0; i < MAX_TABS; i++) {
@@ -780,71 +857,38 @@ async function focusCheck(page) {
     }
     walk.steps++;
     if (step.nested) { walk.nested++; continue; }  // inside a frame or shadow root: its host is not what is focused
-    const r = await page.evaluate(() => {
-      const el = document.activeElement;
-      if (!el || el === document.body) return null;
-      const sig = () => {
-        const s = getComputedStyle(el);
-        return [s.outlineStyle, s.outlineWidth, s.outlineColor, s.boxShadow, s.borderColor, s.backgroundColor,
-          s.color, s.textDecorationLine].join("|");
-      };
-      const ring = () => { const s = getComputedStyle(el); return [[s.outlineStyle, s.outlineWidth, s.outlineColor, s.outlineOffset].join("|"), s.boxShadow]; };
-      const focused = sig();
-      const [outlineOn, shadowOn] = ring();
-      el.blur();
-      const blurred = sig();
-      const [outlineOff, shadowOff] = ring();
-      el.focus({ preventScroll: true });
-      const id = el.id ? `#${el.id}` : "";
-      const cls = [...el.classList].slice(0, 2).map((c) => `.${c}`).join("");
-      return { selector: `${el.tagName.toLowerCase()}${id}${cls}`, visible: focused !== blurred,
-        outlineChanged: outlineOn !== outlineOff, shadowChanged: shadowOn !== shadowOff,
-        target: { tag: el.tagName.toLowerCase(), id: el.id.slice(0, 100), classes: [...el.classList].slice(0, 12).map((c) => c.slice(0, 100)) } };
-    });
-    if (!r) break;
-    visited++;
-    const handle = await page.evaluateHandle(() => document.activeElement);
-    await handle.evaluate(settled, SETTLE_MS).catch(() => {});  // focus styles that transition
-    const m = await handle.evaluate(stateContrast, { indicator: r.visible && { outline: r.outlineChanged, shadow: r.shadowChanged } })
-      .then((v) => v, () => null).finally(() => handle.dispose());
-    if (m) tallyText(text, m, "focused");
-    await page.evaluate(scrollSettled).catch(() => {});  // smooth scrolling moves the element after Tab
-    const active = await page.evaluateHandle(() => document.activeElement);
-    const o = await active.evaluate(focusObscured).then((v) => v, () => null).finally(() => active.dispose());
-    if (!o || o.state === "unmeasured") {
-      hidden.unmeasured++;
-    } else if (o.state === "offscreen") {
-      hidden.offscreen++;  // a closed drawer or a moved-away link: a focus-visibility question, not 2.4.11
-    } else {
-      hidden.measured++;
-      if (o.state === "partly") hidden.partly++;
-      if (o.state === "hidden") {
-        hidden.count++;
-        if (hidden.items.length < SAMPLE) hidden.items.push(`${r.selector} hidden by ${o.by}`);
-        if (hidden.targets.length < MAX_TARGETS) hidden.targets.push(r.target);
-      }
-    }
-    if (!r.visible) {
-      missing.push(r.selector);
-      targets.push(r.target);
-      continue;
-    }
-    if (!m) {
-      contrast.unmeasured++;
-    } else if (m.indicator.ratio === undefined) {
-      contrast.unmeasured++;
-    } else {
-      contrast.measured++;
-      if (m.indicator.ratio < INDICATOR_RATIO) {
-        contrast.count++;
-        if (contrast.items.length < SAMPLE) contrast.items.push(`${m.label} ${m.indicator.kind} ${fmt(m.indicator.ratio)}`);
-        if (contrast.targets.length < MAX_TARGETS) contrast.targets.push(m.target);
-      }
-    }
+    if (!(await readFocus(page, f))) break;
   }
   await page.evaluate((key) => { delete window[Symbol.for(key)]; }, WALK_KEY).catch(() => {});
-  return { visited, items: [...new Set(missing)].slice(0, SAMPLE), count: missing.length, targets: targets.slice(0, MAX_TARGETS),
-    contrast, text, hidden, walk };
+  return { ...focusResult(f), walk };
+}
+
+// The controls of an element capture (the element itself included), or of the whole page.
+const controls = (page, scope) => (scope
+  ? page.locator(`css=${scope}`).first().locator(`:scope:is(${INTERACTIVE}), :scope :is(${INTERACTIVE})`)
+  : page.locator(INTERACTIVE));
+
+// Element captures: each visible control inside the element is focused in turn, after one Tab
+// so the keyboard's focus-visible styles apply. Tab order and traps need the whole page.
+async function focusScoped(page, scope) {
+  const f = focusTally();
+  let skipped = 0;
+  await page.keyboard.press("Tab");
+  const all = controls(page, scope);
+  const total = await all.count();
+  const n = Math.min(total, MAX_CONTROLS);
+  for (let i = 0; i < n; i++) {
+    const control = all.nth(i);
+    try {
+      if (!(await control.isVisible())) continue;
+      await control.focus({ timeout: STATE_TIMEOUT });
+      const on = await control.evaluate((el) => el === document.activeElement || el.contains(document.activeElement));
+      if (!on || !(await readFocus(page, f))) skipped++;  // not focusable, or focus went elsewhere
+    } catch {
+      skipped++;  // re-rendered or detached under us: not focused, not judged
+    }
+  }
+  return { ...focusResult(f), skipped, cap: total > MAX_CONTROLS };
 }
 
 // Text contrast of controls in a state, summed over a page.
@@ -902,15 +946,16 @@ function motionInventory({ limit }) {
   return out;
 }
 
-async function motionCheck(page) {
-  return page.evaluate(() => document.getAnimations()
-    .filter((a) => a.playState === "running" && a.effect && a.effect.getTiming().iterations === Infinity)
+async function motionCheck(page, scope) {
+  return page.evaluate((scope) => document.getAnimations()
+    .filter((a) => a.playState === "running" && a.effect && a.effect.getTiming().iterations === Infinity
+      && (!scope || (a.effect.target && document.querySelector(scope).contains(a.effect.target))))
     .map((a) => {
       const t = a.effect.target;
       if (!t) return { label: "?", target: null };
       return { label: `${t.tagName.toLowerCase()}${t.id ? "#" + t.id : ""}${[...t.classList].slice(0, 2).map((c) => "." + c).join("")}`,
         target: { tag: t.tagName.toLowerCase(), id: t.id.slice(0, 100), classes: [...t.classList].slice(0, 12).map((c) => c.slice(0, 100)) } };
-    }));
+    }), scope ?? null);
 }
 
 // --- diff (canvas in a blank page: Chromium decodes the PNGs) ---------------
@@ -1000,7 +1045,19 @@ async function load(page, route, theme = job.themes ? job.themes[0] : "light") {
   if (response && response.status() >= 400) throw new Error(`the dev server answered HTTP ${response.status()} for ${route}`);
   if (job.storybook) await storyRendered(page);
   else await wake(page);
+  await loadImages(page);
   await page.waitForTimeout(SETTLE_MS);
+}
+
+// Lazy images load when scrolled near, often after the shot is taken, so two captures of an
+// unchanged page differ. Every image is loaded and decoded first, for IMAGES_MS at most.
+const IMAGES_MS = 3000;
+async function loadImages(page) {
+  await page.evaluate(async (ms) => {
+    const imgs = [...document.images].filter((i) => i.loading === "lazy" || !i.complete);
+    for (const i of imgs) if (i.loading === "lazy") i.loading = "eager";
+    await Promise.race([Promise.all(imgs.map((i) => i.decode().catch(() => {}))), new Promise((r) => setTimeout(r, ms))]);
+  }, IMAGES_MS).catch(() => {});  // ponytail: a page that navigates meanwhile is shot as it lands
 }
 
 // Content revealed on scroll stays hidden (opacity 0) until it has been on screen: when
@@ -1128,9 +1185,9 @@ async function parkPointer(page) {
   await page.mouse.move(p[0], p[1]).catch(() => {});
 }
 
-async function hoverCheck(page) {
+async function hoverCheck(page, scope) {
   const t = tally();
-  const all = page.locator(INTERACTIVE);
+  const all = controls(page, scope);
   const total = await all.count();
   const n = Math.min(total, MAX_CONTROLS);
   let tried = 0;
@@ -1154,13 +1211,76 @@ async function hoverCheck(page) {
   return { ...t, cap: i < n ? `${MAX_HOVER} visible controls` : total > MAX_CONTROLS ? `${MAX_CONTROLS} controls` : "" };
 }
 
-// Full-page screenshot, clipped (and marked) past MAX_PAGE_HEIGHT.
-async function shoot(page, path, width, record) {
+// Full-page screenshot, clipped (and marked) past MAX_PAGE_HEIGHT; an element capture shoots
+// the element's own box.
+async function shoot(page, path, width, record, scope) {
+  if (scope) {
+    // The element's box in page coordinates, clipped like a page past MAX_PAGE_HEIGHT.
+    const box = await page.evaluate((s) => {
+      const el = document.querySelector(s);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height };
+    }, scope);
+    if (!box) throw new Error(`the element ${scope} is gone`);
+    if (box.width < 1 || box.height < 1) throw new Error(`the first match of ${scope} has no size (hidden or empty)`);
+    if (box.height > MAX_PAGE_HEIGHT) {
+      box.height = MAX_PAGE_HEIGHT;
+      record.clipped_at = MAX_PAGE_HEIGHT;
+    }
+    await page.screenshot({ path, fullPage: true, clip: box, animations: "disabled" });
+    return;
+  }
   const height = await page.evaluate(() => document.documentElement.scrollHeight);
   const clip = height > MAX_PAGE_HEIGHT ? { x: 0, y: 0, width, height: MAX_PAGE_HEIGHT } : undefined;
   if (clip) record.clipped_at = MAX_PAGE_HEIGHT;
   await page.screenshot({ path, fullPage: true, clip, animations: "disabled" });
 }
+
+// The focus checks of a Tab walk (page, f.walk set) or of an element's controls focused in
+// turn: visible change, indicator contrast, text contrast, not obscured.
+function focusChecks(result, base, f) {
+  result.checks.push({ ...base, check: "focus-visible", rule_id: "DK_FOCUS_OUTLINE_REMOVED",
+    status: f.count ? "fail" : f.visited ? "pass" : "n/a",
+    detail: `${f.walk ? `${f.visited} elements reached with Tab` : `${count(f.visited, "control", "controls")} of the element focused in turn`}; ` +
+      `${f.count} show no visible change on focus` +
+      `${f.walk && f.walk.nested ? `; ${f.walk.nested} inside a frame or shadow root (not read)` : ""}` +
+      `${f.skipped ? `; ${f.skipped} could not be focused` : ""}`, items: f.items,
+    targets: f.targets });
+  const fc = f.contrast;
+  result.checks.push({ ...base, check: "focus-contrast", rule_id: "DK_FOCUS_OUTLINE_REMOVED",
+    status: fc.count ? "fail" : fc.measured ? "pass" : "n/a",
+    detail: `${count(fc.measured, "focus indicator", "focus indicators")} measured against what is behind them; ` +
+      `${fc.count} below ${INDICATOR_RATIO}:1${fc.unmeasured ? `; ${fc.unmeasured} not measurable (no outline or ring added on focus, ` +
+      "the browser's default ring, a soft or offset shadow, or an image behind)" : ""}`,
+    items: fc.items, targets: fc.targets });
+  const cap = f.walk ? f.visited === MAX_TABS && `${MAX_TABS} Tab stops` : f.cap && `${MAX_CONTROLS} controls`;
+  if (!job.storybook) result.checks.push(stateCheck(base, "focus", f.text, cap || ""));
+  const fh = f.hidden;
+  result.checks.push({ ...base, check: "focus-obscured", rule_id: null,
+    status: fh.count ? "fail" : fh.measured ? "pass" : "n/a",
+    detail: `${count(fh.measured, "focused element", "focused elements")} hit-tested; ${fh.count} entirely hidden by other content ` +
+      `(WCAG 2.4.11)${fh.partly ? `; ${fh.partly} partly hidden` : ""}` +
+      `${fh.offscreen ? `; ${fh.offscreen} outside the viewport when focused (a closed drawer or a moved-away link: check by hand)` : ""}` +
+      `${fh.unmeasured ? `; ${fh.unmeasured} not judged (visually hidden, transparent or not hit-testable)` : ""}`,
+    items: fh.items, targets: fh.targets });
+}
+
+// Element captures (job.elements): the first element matching a selector on a route; its
+// matches are counted so a selector that also hits other elements is visible in the run.
+// A component that renders after the load event (fetched data, Suspense, hydration) gets
+// MATCH_MS to appear; an invalid selector fails at once with the browser's message.
+const MATCH_MS = 5000;
+async function matchElement(page, route, selector, shot) {
+  await page.waitForFunction((s) => document.querySelector(s), selector, { timeout: MATCH_MS }).catch((err) => {
+    if (!/Timeout/.test(errorText(err))) throw err;
+  });
+  const n = await page.evaluate((s) => document.querySelectorAll(s).length, selector);
+  if (!n) throw new Error(`no element matches ${selector} on ${route}`);
+  if (n > 1) Object.assign(shot, { matches: n, note: `${n} elements match; the first is captured` });
+}
+
+const captureTargets = () => job.elements || job.routes.map((route) => ({ route, selector: null }));
 
 async function captureMode(b, result) {
   mkdirSync(join(job.out_dir, "shots"), { recursive: true });
@@ -1168,23 +1288,26 @@ async function captureMode(b, result) {
     for (const width of job.viewports) {
       const context = await b.open({ viewport: { width, height: 900 }, colorScheme: theme });
       const page = await context.newPage();
-      for (const route of job.routes) {
-        const name = `${slug(route)}__${width}__${theme}.png`;
-        const shot = { name, route, viewport: width, theme, status: "ok" };
+      for (const { route, selector } of captureTargets()) {
+        const scope = selector || undefined;
+        const name = `${slug(selector ? `${route} ${selector}` : route)}__${width}__${theme}.png`;
+        const shot = { name, route, ...(selector && { selector }), viewport: width, theme, status: "ok" };
         try {
           await load(page, route, theme);
-          await shoot(page, join(job.out_dir, "shots", name), width, shot);
-          const c = await page.evaluate(pageChecks, { tinyPx: TINY_PX, sample: SAMPLE, maxTargets: MAX_TARGETS });
-          const base = { route, viewport: width, theme };
+          if (selector) await matchElement(page, route, selector, shot);
+          await shoot(page, join(job.out_dir, "shots", name), width, shot, scope);
+          const c = await page.evaluate(pageChecks, { tinyPx: TINY_PX, sample: SAMPLE, maxTargets: MAX_TARGETS, scope });
+          const base = { route, ...(selector && { selector }), viewport: width, theme };
           result.checks.push({ ...base, check: "overflow", rule_id: "DK_FIXED_WIDTH_OVERFLOW",
-            status: c.overflow.scrollWidth > c.overflow.width ? "fail" : "pass",
-            detail: `page ${c.overflow.scrollWidth}px wide in a ${c.overflow.width}px viewport; ${c.overflow.count} elements past the edge`,
+            status: (scope ? c.overflow.count : c.overflow.scrollWidth > c.overflow.width) ? "fail" : "pass",
+            detail: scope ? `${c.overflow.count} elements past the edge of a ${c.overflow.width}px viewport`
+              : `page ${c.overflow.scrollWidth}px wide in a ${c.overflow.width}px viewport; ${c.overflow.count} elements past the edge`,
             items: c.overflow.items, targets: c.overflow.targets });
           if (theme === job.themes[0] && width === Math.min(...job.viewports)) {
             result.checks.push({ ...base, check: "tiny-text", rule_id: "DK_TINY_TEXT",
               status: c.tiny.count ? "fail" : "pass", detail: `${c.tiny.count} text elements under ${TINY_PX}px`, items: c.tiny.items, targets: c.tiny.targets });
             const ts = await page.evaluate(targetSize, { selector: INTERACTIVE, px: TARGET_PX, sample: SAMPLE, maxTargets: MAX_TARGETS,
-              limit: MAX_POINTER_TARGETS }).catch((err) => ({ error: errorText(err) }));
+              limit: MAX_POINTER_TARGETS, scope }).catch((err) => ({ error: errorText(err) }));
             if (ts.error) result.checks.push({ ...base, check: "target-size", rule_id: null, status: "error", detail: ts.error, items: [] });
             else result.checks.push({ ...base, check: "target-size", rule_id: null,
               status: ts.count ? "fail" : ts.measured ? "pass" : "n/a",
@@ -1193,7 +1316,7 @@ async function captureMode(b, result) {
                 `${ts.exempt ? `; ${ts.exempt} exempt (links inside a sentence, browser-drawn checkboxes and radios)` : ""}` +
                 `${ts.capped ? ` (first ${MAX_POINTER_TARGETS})` : ""}`,
               items: ts.items, targets: ts.targets });
-            const sp = await page.evaluate(textSpacing, { css: SPACING_CSS, sample: SAMPLE, maxTargets: MAX_TARGETS, maxElements: MAX_ELEMENTS })
+            const sp = await page.evaluate(textSpacing, { css: SPACING_CSS, sample: SAMPLE, maxTargets: MAX_TARGETS, maxElements: MAX_ELEMENTS, scope })
               .catch((err) => ({ error: errorText(err) }));
             if (sp.error) {  // its finally may not have run: never leave the override for the checks after it
               await page.evaluate(() => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => !x.ipaudSpacing); })
@@ -1212,16 +1335,16 @@ async function captureMode(b, result) {
           if (width === Math.max(...job.viewports)) {
             const d = await page.evaluate(designChecks, { sample: SAMPLE, maxTargets: MAX_TARGETS, maxElements: MAX_ELEMENTS,
               threshold: SCALE_THRESHOLD, pillPx: PILL_PX, maxPanels: MAX_PANELS, maxGlassText: MAX_GLASS_TEXT,
-              budgetMs: DESIGN_BUDGET_MS });
+              budgetMs: DESIGN_BUDGET_MS, scope });
             const tc = await page.evaluate(`(${textContrast})(${stateContrast}, ${JSON.stringify({ sample: SAMPLE,
-              maxTargets: MAX_TARGETS, maxElements: MAX_ELEMENTS, budgetMs: TEXT_BUDGET_MS })})`).catch((err) => ({ error: errorText(err) }));
+              maxTargets: MAX_TARGETS, maxElements: MAX_ELEMENTS, budgetMs: TEXT_BUDGET_MS, scope: scope ?? null })})`).catch((err) => ({ error: errorText(err) }));
             result.checks.push(tc.error ? { ...base, check: "text-contrast", rule_id: null, status: "error", detail: tc.error, items: [] } : {
               ...base, check: "text-contrast", rule_id: null, status: tc.count ? "fail" : tc.measured ? "pass" : "n/a",
               detail: `${count(tc.measured, "text element", "text elements")} measured at rest; ${tc.count} below the WCAG ratio ` +
                 `(4.5:1, or 3:1 for large text)${tc.unmeasured ? `; ${tc.unmeasured} not judged (${tc.reasons})` : ""}` +
                 `${tc.cut ? ` (${tc.cut})` : ""}`,
               items: tc.items, targets: tc.targets });
-            const rt = await reducedTransparency(page, d.glass.panels);
+            const rt = await reducedTransparency(page, d.glass.panels, scope ?? null);
             const cut = d.timedOut ? ` (stopped after ${DESIGN_BUDGET_MS / 1000} s; later elements not read)`
               : d.elements >= MAX_ELEMENTS ? ` (first ${MAX_ELEMENTS} elements)` : "";
             const skipped = (n, why) => n ? `; ${n} not measurable (${why})` : "";
@@ -1254,32 +1377,14 @@ async function captureMode(b, result) {
           }
           // Pages: hover every visible control (stories shoot their first control instead).
           if (!job.storybook && width === Math.max(...job.viewports)) {
-            const h = await hoverCheck(page);
+            const h = await hoverCheck(page, scope);
             result.checks.push(stateCheck(base, "hover", h, h.cap));
           }
-          if (theme === job.themes[0] && width === Math.max(...job.viewports)) {
+          if (scope && theme === job.themes[0] && width === Math.max(...job.viewports)) {
+            focusChecks(result, base, await focusScoped(page, scope));
+          } else if (theme === job.themes[0] && width === Math.max(...job.viewports)) {
             const f = await focusCheck(page);
-            result.checks.push({ ...base, check: "focus-visible", rule_id: "DK_FOCUS_OUTLINE_REMOVED",
-              status: f.count ? "fail" : f.visited ? "pass" : "n/a",
-              detail: `${f.visited} elements reached with Tab; ${f.count} show no visible change on focus` +
-                `${f.walk.nested ? `; ${f.walk.nested} inside a frame or shadow root (not read)` : ""}`, items: f.items,
-              targets: f.targets });
-            const fc = f.contrast;
-            result.checks.push({ ...base, check: "focus-contrast", rule_id: "DK_FOCUS_OUTLINE_REMOVED",
-              status: fc.count ? "fail" : fc.measured ? "pass" : "n/a",
-              detail: `${count(fc.measured, "focus indicator", "focus indicators")} measured against what is behind them; ` +
-                `${fc.count} below ${INDICATOR_RATIO}:1${fc.unmeasured ? `; ${fc.unmeasured} not measurable (no outline or ring added on focus, ` +
-                "the browser's default ring, a soft or offset shadow, or an image behind)" : ""}`,
-              items: fc.items, targets: fc.targets });
-            if (!job.storybook) result.checks.push(stateCheck(base, "focus", f.text, f.visited === MAX_TABS ? `${MAX_TABS} Tab stops` : ""));
-            const fh = f.hidden;
-            result.checks.push({ ...base, check: "focus-obscured", rule_id: null,
-              status: fh.count ? "fail" : fh.measured ? "pass" : "n/a",
-              detail: `${count(fh.measured, "focused element", "focused elements")} hit-tested; ${fh.count} entirely hidden by other content ` +
-                `(WCAG 2.4.11)${fh.partly ? `; ${fh.partly} partly hidden` : ""}` +
-                `${fh.offscreen ? `; ${fh.offscreen} outside the viewport when focused (a closed drawer or a moved-away link: check by hand)` : ""}` +
-                `${fh.unmeasured ? `; ${fh.unmeasured} not judged (visually hidden, transparent or not hit-testable)` : ""}`,
-              items: fh.items, targets: fh.targets });
+            focusChecks(result, base, f);
             const w = f.walk;
             const trapped = w.loop && !w.loop.escapes;
             result.checks.push({ ...base, check: "keyboard-trap", rule_id: null,
@@ -1302,20 +1407,22 @@ async function captureMode(b, result) {
       await context.close();
     }
   }
-  // Reduced motion: one pass per route, emulated.
+  // Reduced motion: one pass per route (or element), emulated.
   const reduce = await b.open({ viewport: { width: Math.max(...job.viewports), height: 900 }, reducedMotion: "reduce" });
   const rpage = await reduce.newPage();
-  for (const route of job.routes) {
+  for (const { route, selector } of captureTargets()) {
+    const at = { route, ...(selector && { selector }) };
     try {
       await load(rpage, route);
-      const running = await motionCheck(rpage);
-      result.checks.push({ route, viewport: Math.max(...job.viewports), theme: "reduced-motion", check: "reduced-motion",
+      if (selector) await matchElement(rpage, route, selector, {});
+      const running = await motionCheck(rpage, selector);
+      result.checks.push({ ...at, viewport: Math.max(...job.viewports), theme: "reduced-motion", check: "reduced-motion",
         rule_id: "DK_MOTION_NO_REDUCED_MOTION", status: running.length ? "fail" : "pass",
         detail: `${running.length} infinite animations still running with reduced motion requested`,
         items: [...new Set(running.map((r) => r.label))].slice(0, SAMPLE),
         targets: running.map((r) => r.target).filter(Boolean).slice(0, MAX_TARGETS) });
     } catch (err) {
-      result.checks.push({ route, check: "reduced-motion", rule_id: "DK_MOTION_NO_REDUCED_MOTION", status: "error",
+      result.checks.push({ ...at, check: "reduced-motion", rule_id: "DK_MOTION_NO_REDUCED_MOTION", status: "error",
         detail: errorText(err), items: [] });
     }
   }

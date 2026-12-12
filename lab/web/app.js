@@ -430,11 +430,17 @@ for (const input of document.querySelectorAll('input[name="target"], #css-path, 
 
 // --- visual ---------------------------------------------------------------
 
-// The Visual tab captures pages (/api/visual) or Storybook stories (/api/components),
-// each with its own runs and baseline.
+// The Visual tab captures pages (/api/visual), Storybook stories (/api/components) or
+// elements of pages (/api/elements), each with its own runs and baseline.
 const storyOf = (route) => (/[?&]id=([^&]+)/.exec(route || "") || [])[1];
 const routeLabel = (route) => (state.space === "components" && storyOf(route)
   && `${storyOf(route)}${/[?&]args=/.test(route) ? " with args" : ""}`) || route || "";
+const targetLabel = (x) => (x.selector ? `${x.route} ${x.selector}` : routeLabel(x.route));
+// "/pricing .plan-card" -> { route: "/pricing", selector: ".plan-card" }: the route ends at the first space.
+const parseElements = (text) => text.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+  const i = l.search(/\s/);
+  return i < 0 ? { route: l, selector: "" } : { route: l.slice(0, i), selector: l.slice(i).trim() };
+});
 
 async function loadVisual(selectId) {
   try {
@@ -456,6 +462,9 @@ async function loadVisual(selectId) {
         $("sb-global-dark").value = g.dark || "dark";
         for (const b of document.querySelectorAll('input[name="state"]')) b.checked = (v.states || []).includes(b.value);
         renderStories();
+      } else if (state.space === "elements") {
+        $("el-base").value = v.job.base_url;
+        $("el-list").value = (v.job.elements || []).map((e) => `${e.route} ${e.selector}`).join("\n");
       } else {
         $("cap-base").value = v.job.base_url;
         $("cap-routes").value = v.job.routes.join("\n");
@@ -469,6 +478,8 @@ async function loadVisual(selectId) {
     $("runs-empty").hidden = v.runs.length > 0;
     $("runs-empty-text").textContent = state.space === "components"
       ? "Start Storybook, load its stories, pick up to 30 and capture. Approve a run to make it the stories' baseline; it is separate from the pages' baseline."
+      : state.space === "elements"
+      ? "Start your dev server, list up to 30 elements (a route and a CSS selector each) and capture. Approve a run to make it the elements' baseline; it is separate from the pages' baseline."
       : "Start your dev server, list the routes to watch, and capture. Approve a run to make it the baseline; later captures are compared with it.";
     $("run-select").replaceChildren(...v.runs.map((r) => el("option", { value: r.id,
       text: `${r.id} · ${r.status}${r.status === "corrupt" ? "" : ` · ${r.shots} shots · ${r.failed_checks} failed checks · ${r.changed} changed`}` })));
@@ -498,7 +509,7 @@ async function showRun(id) {
     const checks = [...(run.checks || [])].sort((x, y) => order.indexOf(x.status) - order.indexOf(y.status));
     $("check-rows").replaceChildren(...checks.map((c) => el("tr", { class: `check-${c.status}` },
       el("td", {}, el("code", { text: c.check }), el("span", { class: "rule-ref", text: ` ${c.rule_id || "no static rule"}` })),
-      el("td", {}, el("code", { text: routeLabel(c.route) })),
+      el("td", {}, el("code", { text: targetLabel(c) })),
       el("td", { text: [c.viewport, c.theme, c.state].filter(Boolean).join(" · ") }),
       el("td", {}, el("span", { class: "result", text: c.status })),
       el("td", {}, el("span", { text: c.detail || "" }),
@@ -525,7 +536,7 @@ function renderShots() {
     const enc = encodeURIComponent(s.name);
     const label = d.ratio !== undefined ? `${d.status} · ${(d.ratio * 100).toFixed(2)}% of pixels` : d.status;
     const imgBase = `/api/${state.space}/image`;
-    const what = routeLabel(s.route);
+    const what = targetLabel(s);
     const frames = s.status !== "ok" ? [el("p", { class: s.status === "skipped" ? "shot-note" : "shot-error", text: s.note || s.error || "capture failed" })] : [
       el("figure", {}, img(`${imgBase}/${run.id}/shots/${enc}`, `${what} at ${s.viewport}px, ${s.theme}${s.state ? `, ${s.state}` : ""}`), el("figcaption", { text: "this run" })),
       base && base.shots.includes(s.name) ? el("figure", {}, img(`${imgBase}/baseline/shots/${enc}`, `Baseline of ${what}`), el("figcaption", { text: "baseline" })) : null,
@@ -544,8 +555,9 @@ $("changed-only").addEventListener("change", renderShots);
 $("capture-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const stories = state.space === "components";
+  const elements = state.space === "elements";
   const body = {
-    base_url: (stories ? $("sb-base") : $("cap-base")).value.trim(),
+    base_url: (stories ? $("sb-base") : elements ? $("el-base") : $("cap-base")).value.trim(),
     viewports: [...document.querySelectorAll('input[name="vp"]:checked')].map((b) => Number(b.value)),
     themes: [...document.querySelectorAll('input[name="theme"]:checked')].map((b) => b.value),
   };
@@ -560,10 +572,16 @@ $("capture-form").addEventListener("submit", async (e) => {
       return;
     }
   }
+  else if (elements) body.elements = parseElements($("el-list").value);
   else body.routes = $("cap-routes").value.split("\n").map((r) => r.trim()).filter(Boolean);
-  const targets = stories ? body.stories.length : body.routes.length;
+  const targets = (body.stories || body.elements || body.routes).length;
   if (!targets) {
-    say(stories ? "Pick at least one story." : "List at least one route.", "error");
+    say(stories ? "Pick at least one story." : elements ? "List at least one element." : "List at least one route.", "error");
+    return;
+  }
+  const bare = (body.elements || []).find((x) => !x.selector);
+  if (bare) {
+    say(`Add a CSS selector after the route: ${bare.route}`, "error");
     return;
   }
   const btn = $("capture");
@@ -571,7 +589,7 @@ $("capture-form").addEventListener("submit", async (e) => {
   btn.dataset.busy = "true";
   say(`Capturing ${targets * body.viewports.length * body.themes.length} screenshots…`);
   try {
-    const r = await api(stories ? "/api/components/capture" : "/api/visual/capture", body);
+    const r = await api(`/api/${state.space}/capture`, body);
     say(r.status === "ok" ? `Captured run ${r.id}.` : `Run ${r.id}: ${r.status}${r.error ? ` (${r.error})` : ""}.`, r.status === "ok" ? "ok" : "error");
     await loadVisual(r.id);
   } catch (err) {
@@ -600,6 +618,7 @@ for (const radio of document.querySelectorAll('input[name="space"]')) {
     state.space = radio.value;
     $("pages-fields").hidden = state.space !== "visual";
     $("stories-fields").hidden = state.space !== "components";
+    $("elements-fields").hidden = state.space !== "elements";
     state.run = null;
     loadVisual();
   });

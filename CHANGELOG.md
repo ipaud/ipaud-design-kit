@@ -3,6 +3,16 @@
 All notable changes to the IPAUD Design Kit. Format follows [Keep a Changelog](https://keepachangelog.com/);
 versions follow semver. 0.3.0 to 0.14.0 were built on one local branch before the first publication.
 
+## [0.23.0] — 2026-12-12
+
+### Added
+
+- Elements of pages, a component harness for projects without Storybook: the Visual tab's third choice takes `route selector` lines (`/ header nav`), up to 30. The first element each selector matches is shot on its own box and only it is checked: the render checks read the element and what is inside it, its controls are focused one by one (after one Tab) and hovered, and reduced motion counts only its animations. Runs and baseline live in `.ipaud/lab/elements/`, apart from pages and stories. An element rendered after the load event gets up to 5 s to appear; a selector with no match, or whose first match has no size, is a shot error; one with several matches is noted; an element taller than 8,000 px is clipped like a page. Keyboard traps and Tab order stay page checks. API: `/api/elements`, `/api/elements/capture`, runs, images, approve.
+
+### Fixed
+
+- Lazy images (`loading="lazy"`) far below the fold were shot as empty boxes, or not, depending on timing, so two captures of an unchanged page could differ. Every capture now loads and decodes the page's images first (at most 3 s).
+
 ## [0.22.0] — 2026-12-11
 
 From the first full run on a real project (a Next.js site). Each fix has a synthetic reproduction in the tests.
